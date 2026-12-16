@@ -1,27 +1,45 @@
-# Violin Simulator (prototype)
+# Violin Simulator (Vĩ Violin)
 
-A funny music game where the phone is the violin bow. This first build is a **prototype** made to
-answer two questions on real, cheap Android phones:
+A funny music game where the phone is the violin bow. Swing it in time with the falling arrows,
+keep the audience happy, and dodge the sandals when you don't.
 
-1. Does the sound come out fast enough after the swing (audio latency)?
-2. Can a player read the screen while swinging the phone?
+What's in it: 4 public-domain songs (practice, easy, medium), pull/push plus strong and soft
+strokes, an audience that cheers, throws sandals and tomatoes, and walks out if you play badly
+enough, a results screen with your most common mistakes, pause/resume, and self-tuning timing.
 
-Spec: [`specs/001-bow-prototype/spec.md`](specs/001-bow-prototype/spec.md).
+## Specs (Spec Kit)
+
+Spec Kit is installed (`.specify/`, `/speckit-*` skills in `.claude/skills/`). One folder per
+feature under [`specs/`](specs/), each with `spec.md`, `plan.md` and `tasks.md`:
+
+| Spec | What |
+| --- | --- |
+| [001-bow-prototype](specs/001-bow-prototype/spec.md) | Bow detection, synth, calibration, one song |
+| [002-timing-fixes](specs/002-timing-fixes/spec.md) | Offset learned after each song, honest song clock |
+| [003-stage-and-results](specs/003-stage-and-results/spec.md) | Comic reactions, audience walkout, results, pause |
+| [004-song-library](specs/004-song-library/spec.md) | Song list, strong/soft notes, settings |
+| [005-low-end-phones](specs/005-low-end-phones/spec.md) | Buffer auto-tuning, cheaper synth, latency warnings |
+
+Unchecked tasks in each `tasks.md` are the checks still to do on real phones.
 
 ## Get the APK
 
 Every push runs the **Android build** workflow (GitHub → Actions). Open the latest run and download
-the artifact `violin-prototype-debug-apk`, unzip, install `app-debug.apk`.
+the artifact `violin-debug-apk`, unzip, install `app-debug.apk`.
 
 ## How to play
 
 1. Hold the phone upright like a bow, screen facing you. Use a wrist strap or hold it tight.
 2. Swing sideways from the elbow: **KÉO (pull) = to the right**, **ĐẨY (push) = to the left**.
-3. Calibrate (about a minute), then play "Ode to Joy".
+   Left-handed? Turn on "Cầm máy tay trái" in Cài đặt and the arrows flip.
+3. Calibrate (about a minute), then pick a song. Timing calibration (step 2) is optional: the game
+   also learns your offset after every song.
+4. Wide arrows with a white rim (MẠNH) want a bigger, faster swing; see-through dashed ones (nhẹ)
+   want a small, slow one. Swinging wildly makes the violin screech.
 
 ## Reading the latency line
 
-Shown at the top of every bowing screen:
+Shown on the calibration and free-bow screens (the game screen keeps it out of the way):
 
 - **Trễ ra loa**: output latency the audio stream reports (time from our audio code to the speaker).
 - **Vung→tiếng ≈**: estimate of swing-to-sound = sensor delivery + ~5 ms smoothing + half an audio
@@ -29,8 +47,9 @@ Shown at the top of every bowing screen:
 - **Cảm biến**: gyroscope events per second (higher is better; 200+ is good).
 - **Lệch chỉnh**: your timing offset from calibration step 2, subtracted before judging.
 
-The full numbers (audio API, exclusive mode, buffer size) are on the "Thông số" screen and can be
-shared as text.
+The full numbers (audio API, exclusive mode, buffer size, glitches, Bluetooth or speaker, where the
+offset came from) are on the "Thông số âm thanh" screen, with plain warnings when something makes
+the game feel late, and can be shared as text.
 
 ## Build locally
 

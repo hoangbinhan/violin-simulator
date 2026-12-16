@@ -74,6 +74,7 @@ class GameSession(private val engine: BowEngine, val song: Song) {
     fun resume() {
         if (state != State.PAUSED) return
         val from = pausedAt.coerceAtLeast(song.timeOfBeat(0.0))
+        pausedAt = from  // the count-in on screen counts down to here
         val countIn = 3
         val events = song.resumeEvents(from, cueTicks = engine.prefs.cueTicks, countIn = countIn)
         val firstSec = from - countIn * song.secPerBeat

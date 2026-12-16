@@ -14,8 +14,8 @@ android {
         applicationId = "com.hoangbinhan.violinsim"
         minSdk = 26 // AAudio (low-latency audio) arrived in Android 8.0
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-prototype"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
