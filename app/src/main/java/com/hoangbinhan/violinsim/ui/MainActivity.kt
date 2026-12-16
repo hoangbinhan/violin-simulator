@@ -22,10 +22,11 @@ sealed class Screen {
     object Home : Screen()
     object AxisCal : Screen()
     object OffsetCal : Screen()
-    object Game : Screen()
+    data class Game(val songId: String) : Screen()
     data class Result(val session: GameSession) : Screen()
     object Free : Screen()
     object Info : Screen()
+    object Settings : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         engine = BowEngine(applicationContext)
+        Hand.left = engine.prefs.leftHanded
         setContent {
             ViolinTheme {
                 var screen by remember {
@@ -48,10 +50,11 @@ class MainActivity : ComponentActivity() {
                         Screen.Home -> HomeScreen(engine, go)
                         Screen.AxisCal -> AxisCalScreen(engine, go)
                         Screen.OffsetCal -> OffsetCalScreen(engine, go)
-                        Screen.Game -> GameScreen(engine, go)
+                        is Screen.Game -> GameScreen(engine, s.songId, go)
                         is Screen.Result -> ResultScreen(engine, s.session, go)
                         Screen.Free -> FreeScreen(engine, go)
                         Screen.Info -> InfoScreen(engine, go)
+                        Screen.Settings -> SettingsScreen(engine, go)
                     }
                 }
             }

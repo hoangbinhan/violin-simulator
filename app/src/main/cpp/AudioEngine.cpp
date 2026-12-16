@@ -30,9 +30,14 @@ bool AudioEngine::openStream() {
         return false;
     }
     mSampleRate.store(mStream->getSampleRate());
-    // Two bursts is the usual sweet spot between latency and glitches.
+    // Start at two bursts (the usual sweet spot) and let the tuner grow the buffer on glitches,
+    // up to eight bursts, so slower phones trade a little latency for clean sound.
     mStream->setBufferSizeInFrames(mStream->getFramesPerBurst() * 2);
+    mTuner = std::make_unique<oboe::LatencyTuner>(
+        *mStream, std::min(mStream->getBufferCapacityInFrames(), mStream->getFramesPerBurst() * 8));
     mFrameCounter.store(0, std::memory_order_release);
+    mXRuns.store(0);
+    for (int i = 0; i < FX_COUNT; ++i) mFxHandled[i] = mFxRequests[i].load();
     mVoicesReady = false;
     r = mStream->requestStart();
     if (r != oboe::Result::OK) {
@@ -60,12 +65,14 @@ void AudioEngine::stop() {
         mStream->close();
         mStream.reset();
     }
+    mTuner.reset();
 }
 
 void AudioEngine::onErrorAfterClose(oboe::AudioStream*, oboe::Result error) {
     LOGE("stream error %s, reopening", oboe::convertToText(error));
     std::lock_guard<std::mutex> lock(mStreamLock);
     mStream.reset();
+    mTuner.reset();
     stopSong();  // frame positions restart from 0 on a new stream
     if (mRunning.load()) {
         mRestarts.fetch_add(1);
@@ -113,6 +120,11 @@ double AudioEngine::latencyMillis() {
     return r ? r.value() : -1.0;
 }
 
+int32_t AudioEngine::deviceId() {
+    std::lock_guard<std::mutex> lock(mStreamLock);
+    return mStream ? mStream->getDeviceId() : 0;
+}
+
 std::string AudioEngine::info() {
     std::lock_guard<std::mutex> lock(mStreamLock);
     return infoLocked();
@@ -122,11 +134,12 @@ std::string AudioEngine::infoLocked() {
     auto s = mStream;
     if (!s) return "no stream";
     char buf[256];
-    snprintf(buf, sizeof(buf), "%s|%s|%s|%d|%d|%d",
+    snprintf(buf, sizeof(buf), "%s|%s|%s|%d|%d|%d|%d|%d",
              s->getAudioApi() == oboe::AudioApi::AAudio ? "AAudio" : "OpenSL ES",
              s->getSharingMode() == oboe::SharingMode::Exclusive ? "Exclusive" : "Shared",
              s->getPerformanceMode() == oboe::PerformanceMode::LowLatency ? "LowLatency" : "Normal",
-             s->getFramesPerBurst(), s->getBufferSizeInFrames(), s->getSampleRate());
+             s->getFramesPerBurst(), s->getBufferSizeInFrames(), s->getSampleRate(),
+             mXRuns.load(), s->getDeviceId());
     return std::string(buf);
 }
 
@@ -135,7 +148,18 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* stream, vo
     if (!mVoicesReady) {
         mViolin.init(sr);
         mSqueak.init(sr);
+        for (auto& f : mFx) f.init(sr);
         mVoicesReady = true;
+    }
+    if (mTuner) mTuner->tune();
+    if (auto x = stream->getXRunCount()) mXRuns.store(x.value(), std::memory_order_relaxed);
+    for (int type = 1; type < FX_COUNT; ++type) {
+        const int req = mFxRequests[type].load(std::memory_order_relaxed);
+        if (req != mFxHandled[type]) {
+            mFxHandled[type] = req;
+            mFx[mNextFx].trigger(type);
+            mNextFx = (mNextFx + 1) % kFx;
+        }
     }
     auto* out = static_cast<float*>(audioData);
     const int channels = stream->getChannelCount();
@@ -167,6 +191,7 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* stream, vo
         float s = mViolin.render(bow, pitch) + mSqueak.render();
         for (auto& p : mPlucks) s += p.render();
         for (auto& t : mTicks) s += t.render();
+        for (auto& f : mFx) s += f.render();
         s = softClip(s * 0.9f);
         for (int c = 0; c < channels; ++c) out[i * channels + c] = s;
     }

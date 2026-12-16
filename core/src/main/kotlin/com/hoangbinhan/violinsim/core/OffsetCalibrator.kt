@@ -30,3 +30,16 @@ object OffsetCalibrator {
         )
     }
 }
+
+/**
+ * Keeps the timing offset honest without asking the player to calibrate again: after each song,
+ * moves the offset part of the way towards the mean timing error of the hits.
+ */
+object OffsetLearner {
+    /** Returns the new offset in ms, or null when there is not enough data or nothing to change. */
+    fun adjust(currentMs: Float, meanErrorMs: Float?, hits: Int, minHits: Int = 12, rate: Float = 0.5f): Float? {
+        if (meanErrorMs == null || hits < minHits) return null
+        if (kotlin.math.abs(meanErrorMs) < 8f) return null
+        return (currentMs + rate * meanErrorMs).coerceIn(-250f, 250f)
+    }
+}

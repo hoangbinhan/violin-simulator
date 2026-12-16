@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.hoangbinhan.violinsim.core.AxisCalibrator
 import com.hoangbinhan.violinsim.core.BowDir
 import com.hoangbinhan.violinsim.core.OffsetCalibrator
+import com.hoangbinhan.violinsim.data.Prefs
 import com.hoangbinhan.violinsim.game.OffsetSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -41,7 +42,7 @@ fun dirColor(d: BowDir): Color = if (d == BowDir.PULL) Palette.pull else Palette
 fun DirectionPrompt(dir: BowDir, modifier: Modifier = Modifier, sub: String? = null) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().height(160.dp)) { drawBigArrow(dir, dirColor(dir), size.width * 0.8f, size.height * 0.8f, center) }
-        Text(dir.label + if (dir == BowDir.PULL) " →" else " ←", fontSize = 56.sp, fontWeight = FontWeight.Black, color = dirColor(dir))
+        Text(arrowLabel(dir), fontSize = 56.sp, fontWeight = FontWeight.Black, color = dirColor(dir))
         if (sub != null) Text(sub, fontSize = 20.sp, color = Palette.dim)
     }
 }
@@ -132,7 +133,7 @@ fun OffsetCalScreen(engine: com.hoangbinhan.violinsim.game.BowEngine, go: (Scree
                 session.stop()
                 val r = session.result()
                 result = r
-                if (r.ok) engine.setProfile(engine.profile.copy(offsetMs = r.offsetMs))
+                if (r.ok) engine.setOffset(r.offsetMs, Prefs.OffsetSource.MEASURED)
                 running = false
                 break
             }
@@ -161,6 +162,14 @@ fun OffsetCalScreen(engine: com.hoangbinhan.violinsim.game.BowEngine, go: (Scree
                         drawCircle(dirColor(dir).copy(alpha = 0.25f + 0.6f * pulse), radius = size.minDimension * (0.3f + 0.15f * pulse), center = Offset(size.width / 2, size.height / 2))
                     }
                     DirectionPrompt(dir, Modifier.fillMaxWidth(), sub = "${noteIdx + 1} / ${session.song.notes.size}")
+                    // Live proof that strokes are counted: a flash per stroke and the running total.
+                    val sinceStroke = (System.nanoTime() - session.lastOnsetNs) / 1e9
+                    Text(
+                        "Đã nhận ${session.strokeCount} cú vung",
+                        fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        color = if (session.lastOnsetNs != 0L && sinceStroke < 0.25) Palette.perfect else Palette.dim,
+                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    )
                 }
             }
             r == null -> {
@@ -177,14 +186,15 @@ fun OffsetCalScreen(engine: com.hoangbinhan.violinsim.game.BowEngine, go: (Scree
                         "Độ đều ±${r.spreadMs.roundToInt()} ms, khớp ${r.matched}/16 tiếng.",
                     Palette.text,
                 )
-                BigButton("Chơi bài", color = Palette.push) { go(Screen.Game) }
+                BigButton("Chọn bài để chơi", color = Palette.push) { go(Screen.Home) }
                 QuietButton("Đo lại") { result = null; attempt++ }
             }
             else -> {
                 Text("Chưa đủ dữ liệu", fontSize = 36.sp, fontWeight = FontWeight.Black, color = Palette.miss)
-                Body("Chỉ khớp ${r.matched}/16 tiếng tích. Vung một lần mỗi tiếng tích nhé.", Palette.text)
+                Body("Chỉ khớp ${r.matched}/16 tiếng tích. Vung một lần mỗi tiếng tích nhé. " +
+                    "Nếu bỏ qua, game sẽ tự học độ lệch sau mỗi bài.", Palette.text)
                 BigButton("Đo lại") { result = null; attempt++ }
-                QuietButton("Bỏ qua (giữ độ lệch hiện tại)") { go(Screen.Home) }
+                QuietButton("Bỏ qua, để game tự học") { go(Screen.Home) }
             }
         }
         BowMeter(engine)

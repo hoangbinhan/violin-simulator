@@ -1,26 +1,19 @@
 package com.hoangbinhan.violinsim.ui
 
 import android.content.Intent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hoangbinhan.violinsim.core.Judge
+import com.hoangbinhan.violinsim.core.Mistake
 import com.hoangbinhan.violinsim.game.BowEngine
 import com.hoangbinhan.violinsim.game.GameSession
 import java.text.SimpleDateFormat
@@ -29,71 +22,85 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ChoiceRow(question: String, options: List<String>, picked: String?, onPick: (String) -> Unit) {
-    Text(question, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { o -> FilterChip(selected = picked == o, onClick = { onPick(o) }, label = { Text(o) }) }
-    }
+/** One line per common mistake: what happened and what to do about it. */
+fun mistakeTip(m: Mistake, count: Int, j: Judge): String = when (m) {
+    Mistake.WRONG_DIRECTION -> "Sai chiều $count lần: nhìn màu và mũi tên ở đáy màn hình, cam là kéo, xanh là đẩy."
+    Mistake.LATE -> "Vung trễ $count lần" + (j.meanErrorMs?.takeIf { it > 0 }?.let { " (TB ${it.roundToInt()} ms)" } ?: "") +
+        ": bắt đầu vung ngay khi nốt chạm vạch trắng."
+    Mistake.EARLY -> "Vung sớm $count lần: chờ nốt chạm vạch trắng rồi mới vung."
+    Mistake.MISSED -> "Bỏ lỡ $count nốt: vung đều tay theo nhịp, kể cả khi lỡ một nốt."
+    Mistake.WEAK_STRONG -> "Nốt MẠNH vung nhẹ $count lần: nốt có viền trắng thì vung nhanh và rộng hơn."
+    Mistake.NOT_SOFT -> "Nốt nhẹ vung mạnh $count lần: nốt viền đứt thì chỉ cần vung chậm, ngắn."
+    Mistake.TOO_HARD -> "Vung quá tay $count lần làm đàn kêu két: không cần dùng sức, xoay từ khuỷu tay là đủ."
+    Mistake.STRAY -> "Vung thừa $count lần: chỉ vung khi có nốt tới vạch."
 }
 
 @Composable
 fun ResultScreen(engine: BowEngine, session: GameSession, go: (Screen) -> Unit) {
     val j = session.judge
+    val song = session.song
     val context = LocalContext.current
-    var readable by remember { mutableStateOf<String?>(null) }
-    var sync by remember { mutableStateOf<String?>(null) }
-    var newBest by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (j.score > engine.prefs.bestScore) { engine.prefs.bestScore = j.score; newBest = true }
-    }
-
-    fun summary(): String {
-        val mean = j.meanErrorMs
-        val time = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date())
-        return "$time ${session.song.title}: ${j.score} điểm, ${j.stars} sao, hoàn hảo ${j.perfect} / tốt ${j.good} / trượt ${j.miss} " +
-            "(sai chiều ${j.wrongDirection}), lệch TB ${mean?.roundToInt() ?: "?"} ms, " +
-            "đọc màn hình: ${readable ?: "?"}, tiếng khớp tay: ${sync ?: "?"}, " +
-            "vung→tiếng ≈ ${fmtMs(engine.readout().motionToSoundMs)}"
+    // Saved once when the screen opens.
+    val newBest = remember(session) {
+        val best = engine.prefs.saveResult(song.id, j.score, j.stars)
+        engine.prefs.addLog(summaryLine(session, engine))
+        best
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenColumn {
-            Text("★".repeat(j.stars) + "☆".repeat(3 - j.stars), fontSize = 56.sp, color = Palette.good)
-            Text("${j.score} điểm${if (newBest) " · kỷ lục mới!" else ""}", fontSize = 34.sp, fontWeight = FontWeight.Black, color = Palette.text)
+            Text(song.title, fontSize = 20.sp, color = Palette.dim)
+            Text("★".repeat(j.stars) + "☆".repeat(3 - j.stars), fontSize = 56.sp, color = if (j.failed) Palette.miss else Palette.good)
+            Text("${j.score} điểm${if (newBest && j.score > 0) " · kỷ lục mới!" else ""}", fontSize = 34.sp,
+                fontWeight = FontWeight.Black, color = Palette.text)
+            Text(
+                when {
+                    j.failed -> "🚶 Khán giả bỏ về sau ${j.judgedCount}/${song.notes.size} nốt."
+                    j.stars == 3 -> "🌹 Khán giả đứng dậy vỗ tay!"
+                    j.stars == 2 -> "👏 Khán giả vỗ tay rào rào."
+                    j.stars == 1 -> "🙂 Khán giả vỗ tay lịch sự."
+                    else -> "😬 Khán giả nhìn nhau ái ngại…"
+                },
+                fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.text,
+            )
             Body(
-                "Hoàn hảo ${j.perfect} · Tốt ${j.good} · Trượt ${j.miss}\n" +
-                    "Sai chiều ${j.wrongDirection} · Chuỗi dài nhất ${j.maxCombo} · Vung thừa ${j.strays}",
+                "Chính xác ${(j.accuracy * 100).roundToInt()}% · Hoàn hảo ${j.perfect} · Tốt ${j.good} · Trượt ${j.miss}\n" +
+                    "Chuỗi dài nhất ${j.maxCombo}",
                 Palette.text,
             )
-            j.meanErrorMs?.let { m ->
-                Body(
-                    when {
-                        abs(m) < 25 -> "Nhịp rất chuẩn (lệch trung bình ${m.roundToInt()} ms)."
-                        m > 0 -> "Bạn hay vung trễ khoảng ${m.roundToInt()} ms."
-                        else -> "Bạn hay vung sớm khoảng ${(-m).roundToInt()} ms."
-                    },
-                )
+            val top = j.topMistakes()
+            if (top.isNotEmpty()) {
+                Text("Lỗi hay mắc", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+                top.forEach { (m, n) -> Body("• " + mistakeTip(m, n, j)) }
+            } else if (!j.failed && j.judgedCount > 0) {
+                Body("Không có lỗi nào lặp lại. Tay nghề lên rồi đấy!")
             }
-            Body(
-                when {
-                    j.audienceLeft -> "Khán giả từng bỏ về giữa bài (bản thử chưa xử thua, vẫn cho chơi hết)."
-                    j.stars == 3 -> "Khán giả đứng dậy vỗ tay!"
-                    j.stars >= 1 -> "Khán giả vỗ tay lịch sự."
-                    else -> "Khán giả nhìn nhau ái ngại…"
-                },
-            )
-            ChoiceRow("Lúc vung, bạn đọc kịp ký hiệu không?", listOf("Kịp", "Khó", "Không đọc được"), readable) { readable = it }
-            ChoiceRow("Tiếng đàn có khớp tay không?", listOf("Khớp", "Hơi trễ", "Trễ rõ"), sync) { sync = it }
-            BigButton("Chơi lại", color = Palette.push) { engine.prefs.addLog(summary()); go(Screen.Game) }
-            QuietButton("Gửi kết quả & số đo") {
-                engine.prefs.addLog(summary())
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, summary() + "\n\n" + measurementText(engine))
-                context.startActivity(Intent.createChooser(send, "Gửi kết quả"))
+            session.learnedOffset?.let { (old, new) ->
+                Body("Game thấy bạn hay vung ${if (new > old) "trễ" else "sớm"} đều tay, nên đã tự bù độ lệch " +
+                    "từ ${old.roundToInt()} ms thành ${new.roundToInt()} ms cho bài sau.")
+            } ?: j.meanErrorMs?.let { m ->
+                if (abs(m) < 25) Body("Nhịp rất chuẩn (lệch trung bình ${m.roundToInt()} ms).")
             }
-            QuietButton("Về menu") { engine.prefs.addLog(summary()); go(Screen.Home) }
+            BigButton("Chơi lại", color = Palette.push) { go(Screen.Game(song.id)) }
+            QuietButton("Chọn bài khác") { go(Screen.Home) }
+            QuietButton("Khoe điểm") {
+                val stars = "★".repeat(j.stars) + "☆".repeat(3 - j.stars)
+                val text = if (j.failed) {
+                    "Tôi vừa kéo \"${song.title}\" bằng điện thoại và khán giả bỏ về hết 🚶💨 (${j.score} điểm). Chơi Vĩ Violin thử xem bạn có giữ chân được họ không!"
+                } else {
+                    "Tôi vừa kéo \"${song.title}\" bằng điện thoại: ${j.score} điểm $stars, chuỗi ${j.maxCombo} nốt. Vĩ Violin, thử phá kỷ lục của tôi đi!"
+                }
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                context.startActivity(Intent.createChooser(send, "Khoe điểm"))
+            }
         }
     }
+}
+
+private fun summaryLine(session: GameSession, engine: BowEngine): String {
+    val j = session.judge
+    val time = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date())
+    return "$time ${session.song.title}: ${j.score} điểm, ${j.stars} sao${if (j.failed) " (khán giả bỏ về)" else ""}, " +
+        "hoàn hảo ${j.perfect} / tốt ${j.good} / trượt ${j.miss}, lệch TB ${j.meanErrorMs?.roundToInt() ?: "?"} ms, " +
+        "độ lệch ${engine.profile.offsetMs.roundToInt()} ms, vung→tiếng ≈ ${fmtMs(engine.readout().motionToSoundMs)}"
 }

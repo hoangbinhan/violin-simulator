@@ -2,7 +2,12 @@ package com.hoangbinhan.violinsim.ui
 
 import android.content.Intent
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hoangbinhan.violinsim.audio.NativeAudio
 import com.hoangbinhan.violinsim.core.MotionSource
+import com.hoangbinhan.violinsim.core.BowDir
+import com.hoangbinhan.violinsim.core.Difficulty
+import com.hoangbinhan.violinsim.core.Song
 import com.hoangbinhan.violinsim.core.Songs
+import com.hoangbinhan.violinsim.data.Prefs
 import com.hoangbinhan.violinsim.core.midiToHz
 import com.hoangbinhan.violinsim.game.BowEngine
 import kotlinx.coroutines.delay
@@ -53,30 +62,103 @@ fun StrapScreen(onOk: () -> Unit) {
 
 @Composable
 fun HomeScreen(engine: BowEngine, go: (Screen) -> Unit) {
+    val warnings = remember { engine.warnings() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenColumn {
-            Title("Vĩ Violin · bản thử")
+            Title("Vĩ Violin")
             if (!engine.motion.available) {
                 Body("Máy này không có cảm biến chuyển động nên không chơi được.", Palette.miss)
             } else if (engine.motion.source == MotionSource.ACCEL) {
                 Body("Máy không có con quay hồi chuyển (gyro), game dùng cảm biến gia tốc nên nhận vung kém hơn.", Palette.good)
             }
             if (!engine.audioOk) Body("Không mở được âm thanh. Thử tắt app rồi mở lại.", Palette.miss)
-            Body(
-                if (engine.calibrated) "Đã cân chỉnh. Có thể chơi ngay hoặc cân chỉnh lại."
-                else "Cân chỉnh trước (khoảng 1 phút) để game quen tay bạn.",
-            )
-            BigButton(if (engine.calibrated) "Cân chỉnh lại" else "1. Cân chỉnh",
-                color = if (engine.calibrated) Palette.panel else Palette.pull) { go(Screen.AxisCal) }
-            val song = Songs.odeToJoy
-            BigButton("${if (engine.calibrated) "" else "2. "}Chơi: ${song.title} (${song.composer})",
-                color = Palette.push, enabled = engine.calibrated) { go(Screen.Game) }
-            val best = engine.prefs.bestScore
-            if (best > 0) Body("Điểm cao nhất: $best")
-            QuietButton("Kéo tự do (thử độ trễ)") { go(Screen.Free) }
-            QuietButton("Thông số âm thanh & gửi kết quả") { go(Screen.Info) }
-            LatencyHud(engine)
+            warnings.take(2).forEach { Body("⚠ $it", Palette.good) }
+            if (!engine.calibrated) {
+                Body("Cân chỉnh trước (khoảng 1 phút) để game quen tay bạn.")
+                BigButton("Cân chỉnh") { go(Screen.AxisCal) }
+            } else if (engine.prefs.offsetSource == Prefs.OffsetSource.NONE) {
+                Body("Chưa đo độ lệch tiếng. Cứ chơi, game sẽ tự học sau mỗi bài; hoặc đo luôn cho chuẩn (30 giây).")
+            }
+            Songs.all.forEach { song -> SongCard(engine, song, enabled = engine.calibrated) { go(Screen.Game(song.id)) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietButton("Cân chỉnh lại", Modifier.weight(1f)) { go(Screen.AxisCal) }
+                QuietButton("Đo độ lệch", Modifier.weight(1f)) { go(Screen.OffsetCal) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietButton("Kéo tự do", Modifier.weight(1f)) { go(Screen.Free) }
+                QuietButton("Cài đặt", Modifier.weight(1f)) { go(Screen.Settings) }
+            }
+            QuietButton("Thông số âm thanh") { go(Screen.Info) }
         }
+    }
+}
+
+/** One song in the list: title, difficulty, what it asks of the bow, best result. */
+@Composable
+fun SongCard(engine: BowEngine, song: Song, enabled: Boolean, onPlay: () -> Unit) {
+    val best = engine.prefs.bestScore(song.id)
+    val stars = engine.prefs.bestStars(song.id)
+    val color = when (song.difficulty) {
+        Difficulty.PRACTICE -> Palette.perfect
+        Difficulty.EASY -> Palette.push
+        Difficulty.MEDIUM -> Palette.good
+        Difficulty.HARD -> Palette.miss
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.panel)
+            .clickable(enabled = enabled, onClick = onPlay).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(song.title, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = if (enabled) Palette.text else Palette.dim,
+                modifier = Modifier.weight(1f))
+            Text(song.difficulty.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = color)
+        }
+        val moves = buildList {
+            add("kéo/đẩy")
+            if (song.hasStrong) add("mạnh")
+            if (song.hasSoft) add("nhẹ")
+            if (song.fastestStrokeSec < 0.4) add("nhanh")
+        }.joinToString(" · ")
+        Text("${song.composer} · ${song.bpm.toInt()} nhịp/phút · $moves", fontSize = 14.sp, color = Palette.dim)
+        if (song.blurb.isNotEmpty()) Text(song.blurb, fontSize = 14.sp, color = Palette.dim)
+        if (best > 0 || stars > 0) {
+            Text("Kỷ lục: $best điểm " + "★".repeat(stars) + "☆".repeat(3 - stars), fontSize = 15.sp, color = Palette.good)
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(engine: BowEngine, go: (Screen) -> Unit) {
+    var cue by remember { mutableStateOf(engine.prefs.cueTicks) }
+    var canLeave by remember { mutableStateOf(engine.prefs.audienceCanLeave) }
+    var left by remember { mutableStateOf(engine.prefs.leftHanded) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        ScreenColumn {
+            Title("Cài đặt")
+            SettingRow("Khán giả có thể bỏ về giữa bài", "Tắt thì họ vẫn la ó, ném dép, nhưng luôn nghe hết bài.", canLeave) {
+                canLeave = it; engine.prefs.audienceCanLeave = it
+            }
+            SettingRow("Tiếng tích gợi ý nhịp", "Mỗi nốt có một tiếng tích nhỏ: cao là kéo, trầm là đẩy.", cue) {
+                cue = it; engine.prefs.cueTicks = it
+            }
+            SettingRow("Cầm máy tay trái", "Đảo mũi tên: KÉO sang trái, ĐẨY sang phải. Nên cân chỉnh lại sau khi đổi.", left) {
+                left = it; engine.prefs.leftHanded = it; Hand.left = it
+            }
+            BigButton("Cân chỉnh lại") { go(Screen.AxisCal) }
+            QuietButton("Về menu") { go(Screen.Home) }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(detail, color = Palette.dim, fontSize = 14.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -96,8 +178,9 @@ fun FreeScreen(engine: BowEngine, go: (Screen) -> Unit) {
         }
         BowMeter(engine)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("← ĐẨY", color = Palette.push, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("KÉO →", color = Palette.pull, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            val (l, r) = if (Hand.left) BowDir.PULL to BowDir.PUSH else BowDir.PUSH to BowDir.PULL
+            Text(arrowLabel(l), color = dirColor(l), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(arrowLabel(r), color = dirColor(r), fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
         LatencyHud(engine)
         QuietButton("Về menu") { go(Screen.Home) }
@@ -116,8 +199,11 @@ fun measurementText(engine: BowEngine): String {
         append("Trễ ra loa (Oboe): ${fmtMs(r.outputLatencyMs)}\n")
         append("Cảm biến: ${engine.motion.sensorName} (${engine.motion.source}), ${r.sensorRateHz.roundToInt()} Hz, giao ${"%.1f".format(r.sensorDelayMs)} ms\n")
         append("Ước tính vung→tiếng: ${fmtMs(r.motionToSoundMs)}\n")
-        append("Lệch đã chỉnh: ${r.offsetMs.roundToInt()} ms\n")
-        append("Đồng hồ bài: ${if (r.usesTimestamps) "timestamp của loa" else "ước tính"}\n")
+        append("Lệch đã chỉnh: ${r.offsetMs.roundToInt()} ms (${engine.prefs.offsetSource.label})\n")
+        append("Đồng hồ bài: ${if (r.usesTimestamps) "timestamp của loa" else "ước tính (máy không báo timestamp)"}\n")
+        append("Phát ra: ${r.output.label}")
+        if (s != null) append(", vấp tiếng ${s.xRuns} lần")
+        append("\n")
     }
 }
 
@@ -125,16 +211,14 @@ fun measurementText(engine: BowEngine): String {
 fun InfoScreen(engine: BowEngine, go: (Screen) -> Unit) {
     val context = LocalContext.current
     var text by remember { mutableStateOf(measurementText(engine)) }
-    var cue by remember { mutableStateOf(engine.prefs.cueTicks) }
-    LaunchedEffect(Unit) { while (true) { delay(500); text = measurementText(engine) } }
+    var warnings by remember { mutableStateOf(engine.warnings()) }
+    LaunchedEffect(Unit) { while (true) { delay(500); text = measurementText(engine); warnings = engine.warnings() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenColumn {
             Title("Thông số")
             Body(text, Palette.text)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Tiếng tích gợi ý nhịp (cao = kéo, trầm = đẩy)", color = Palette.text, modifier = Modifier.weight(1f))
-                Switch(checked = cue, onCheckedChange = { cue = it; engine.prefs.cueTicks = it })
-            }
+            if (warnings.isEmpty()) Body("Máy này chạy âm thanh ổn, không có gì cần lưu ý.", Palette.perfect)
+            warnings.forEach { Body("⚠ $it", Palette.good) }
             val log = engine.prefs.log
             if (log.isNotBlank()) {
                 Text("Các lần chơi gần đây", color = Palette.text, fontWeight = FontWeight.Bold)

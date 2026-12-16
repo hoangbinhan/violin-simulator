@@ -58,7 +58,8 @@ class JudgeTest {
         j.onStroke(song.timeOf(n), n.dir)
         j.onStrokeEnd(n, 0.8f)
         assertEquals(Grade.GOOD, j.mark(0)!!.grade)
-        assertTrue(j.mark(0)!!.weak)
+        assertEquals(StrengthVerdict.WEAK_ON_STRONG, j.mark(0)!!.strength)
+        assertEquals(1, j.count(Mistake.WEAK_STRONG))
         assertEquals(1, j.good)
         assertEquals(0, j.perfect)
     }

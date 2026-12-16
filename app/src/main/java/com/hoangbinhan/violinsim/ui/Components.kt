@@ -27,10 +27,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hoangbinhan.violinsim.core.BowDir
 import com.hoangbinhan.violinsim.game.BowEngine
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** Which hand holds the phone. Left-handed players see everything mirrored: pull goes left. */
+object Hand {
+    @Volatile var left = false
+}
+
+/** True when [dir] is drawn pointing right on screen. */
+fun pointsRight(dir: BowDir): Boolean = (dir == BowDir.PULL) != Hand.left
+
+fun arrowLabel(dir: BowDir): String = if (pointsRight(dir)) "${dir.label} →" else "← ${dir.label}"
 
 @Composable
 fun BigButton(text: String, modifier: Modifier = Modifier, color: Color = Palette.pull, enabled: Boolean = true, onClick: () -> Unit) {
@@ -85,11 +96,14 @@ fun BowMeter(engine: BowEngine, modifier: Modifier = Modifier) {
     }
     val frac = (abs(speed) / (engine.profile.typicalPeak * 1.4f)).coerceIn(0f, 1f)
     Row(modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp)).background(Palette.panel)) {
+        // Positive speed is a pull; it fills toward the side pull points to.
+        val rightward = (speed > 0) != Hand.left
+        val c = if (speed > 0) Palette.pull else Palette.push
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-            if (speed < 0) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Palette.push))
+            if (speed != 0f && !rightward) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(c))
         }
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-            if (speed > 0) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Palette.pull))
+            if (speed != 0f && rightward) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(c))
         }
     }
 }

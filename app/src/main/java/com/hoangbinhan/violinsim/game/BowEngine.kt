@@ -1,6 +1,9 @@
 package com.hoangbinhan.violinsim.game
 
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import com.hoangbinhan.violinsim.audio.NativeAudio
 import com.hoangbinhan.violinsim.audio.SongClock
 import com.hoangbinhan.violinsim.core.AxisCalibrator
@@ -24,6 +27,7 @@ class BowEngine(context: Context) {
 
     val prefs = Prefs(context)
     val motion = MotionInput(context)
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     @Volatile var profile: BowProfile = prefs.loadProfile(motion.source) ?: BowProfile.default(motion.source)
         private set
@@ -69,6 +73,12 @@ class BowEngine(context: Context) {
         detector.offThreshold = p.offThreshold
         detector.reset()
         prefs.saveProfile(p)
+    }
+
+    /** Stores a new timing offset (from calibration step 2 or learned after a song). */
+    fun setOffset(ms: Float, source: Prefs.OffsetSource) {
+        setProfile(profile.copy(offsetMs = ms))
+        prefs.offsetSource = source
     }
 
     /** Starts calibration step 1. [onStroke] gets the number of accepted strokes (sensor thread). */
@@ -121,7 +131,32 @@ class BowEngine(context: Context) {
         val offsetMs: Float,
         val stream: NativeAudio.StreamInfo?,
         val usesTimestamps: Boolean,
+        val output: Output,
     )
+
+    /** Where the sound goes. Bluetooth adds 150–300 ms that no setting can remove. */
+    enum class Output(val label: String) {
+        SPEAKER("loa máy"), WIRED("tai nghe dây/USB"), BLUETOOTH("Bluetooth"),
+        MAYBE_BLUETOOTH("có thể là Bluetooth"), OTHER("khác"), UNKNOWN("không rõ"),
+    }
+
+    private fun isBluetooth(type: Int): Boolean =
+        type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            (Build.VERSION.SDK_INT >= 31 && (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ||
+            (Build.VERSION.SDK_INT >= 33 && type == AudioDeviceInfo.TYPE_BLE_BROADCAST)
+
+    private fun output(deviceId: Int): Output {
+        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+        val d = devices.firstOrNull { it.id == deviceId }
+        if (d == null) return if (devices.any { isBluetooth(it.type) }) Output.MAYBE_BLUETOOTH else Output.UNKNOWN
+        return when {
+            isBluetooth(d.type) -> Output.BLUETOOTH
+            d.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || d.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Output.SPEAKER
+            d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                d.type == AudioDeviceInfo.TYPE_USB_HEADSET || d.type == AudioDeviceInfo.TYPE_USB_DEVICE -> Output.WIRED
+            else -> Output.OTHER
+        }
+    }
 
     fun readout(): Readout {
         val lat = NativeAudio.nativeLatencyMillis()
@@ -129,6 +164,23 @@ class BowEngine(context: Context) {
         // Sensor delivery + detector smoothing (~5 ms) + waiting for the next audio callback (half a
         // burst on average) + the stream's own output latency.
         val total = if (lat >= 0) motion.deliveryDelayMs + 5.0 + (info?.burstMs ?: 0.0) / 2 + lat else -1.0
-        return Readout(lat, motion.rateHz, motion.deliveryDelayMs, total, profile.offsetMs, info, SongClock.usesTimestamps)
+        val stamps = if (SongClock.isRunning) SongClock.usesTimestamps else SongClock.probeTimestamps()
+        return Readout(lat, motion.rateHz, motion.deliveryDelayMs, total, profile.offsetMs, info, stamps, output(info?.deviceId ?: 0))
+    }
+
+    /** Plain-language problems that make the game feel late or glitchy on this phone right now. */
+    fun warnings(r: Readout = readout()): List<String> {
+        val out = ArrayList<String>()
+        when (r.output) {
+            Output.BLUETOOTH -> out += "Đang phát qua Bluetooth: tiếng sẽ trễ khoảng 150–300 ms. Dùng loa máy hoặc tai nghe dây để chơi sướng tay hơn."
+            Output.MAYBE_BLUETOOTH -> out += "Có thiết bị Bluetooth đang nối. Nếu tiếng phát qua đó, tiếng sẽ trễ rõ; nên dùng loa máy."
+            else -> Unit
+        }
+        if (r.motionToSoundMs > 80) out += "Máy này ra tiếng chậm (~${r.motionToSoundMs.toInt()} ms sau khi vung). Điểm vẫn chấm đúng nhờ bù độ lệch, chỉ là tiếng đàn theo tay hơi chậm."
+        val s = r.stream
+        if (s != null && (s.api != "AAudio" || s.performance != "LowLatency")) out += "Máy không mở được chế độ âm thanh độ trễ thấp (${s.api}, ${s.performance}), nên tiếng có thể chậm hơn."
+        if (s != null && s.xRuns > 0) out += "Âm thanh bị vấp ${s.xRuns} lần; game đã tự tăng bộ đệm lên ${"%.0f".format(s.bufferMs)} ms cho êm."
+        if (motion.available && r.sensorRateHz in 1f..99f) out += "Cảm biến chuyển động chậm (${r.sensorRateHz.toInt()} Hz), nhận cú vung có thể trễ hơn một chút."
+        return out
     }
 }
