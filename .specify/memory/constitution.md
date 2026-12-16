@@ -1,8 +1,9 @@
 # Violin Simulator Constitution
 
-Layout follows GitHub Spec Kit (`.specify/` + `specs/NNN-feature/`). The Spec Kit CLI could not be
-run in the cloud session that started this repo, so these files were written by hand in its
-format. Running `specify init --here` locally later is fine; keep these files.
+Layout follows GitHub Spec Kit (`.specify/` + `specs/NNN-feature/`). Spec Kit was installed with
+`specify init --here --integration claude` (spec-kit 1.5.2.dev0): templates and scripts live in
+`.specify/`, agent skills (`/speckit-specify`, `/speckit-plan`, `/speckit-tasks`, ...) in
+`.claude/skills/`. Spec 001 was written before the CLI ran and follows the same layout.
 
 ## Core principles
 
@@ -24,4 +25,4 @@ format. Running `specify init --here` locally later is fine; keep these files.
 - Work lands on `master`; CI ("Android build") runs core tests and builds a debug APK artifact.
 - The owner tests as an end user on real phones.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-16
+**Version**: 1.1.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
