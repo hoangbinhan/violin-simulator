@@ -27,6 +27,7 @@ sealed class Screen {
     object Free : Screen()
     object Info : Screen()
     object Settings : Screen()
+    object StringCal : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
                         Screen.Free -> FreeScreen(engine, go)
                         Screen.Info -> InfoScreen(engine, go)
                         Screen.Settings -> SettingsScreen(engine, go)
+                        Screen.StringCal -> StringCalScreen(engine, go)
                     }
                 }
             }

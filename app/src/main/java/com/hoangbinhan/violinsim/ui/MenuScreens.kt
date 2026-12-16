@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,14 +31,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hoangbinhan.violinsim.audio.NativeAudio
 import com.hoangbinhan.violinsim.core.MotionSource
 import com.hoangbinhan.violinsim.core.BowDir
 import com.hoangbinhan.violinsim.core.Difficulty
 import com.hoangbinhan.violinsim.core.Song
 import com.hoangbinhan.violinsim.core.Songs
 import com.hoangbinhan.violinsim.data.Prefs
-import com.hoangbinhan.violinsim.core.midiToHz
 import com.hoangbinhan.violinsim.game.BowEngine
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -79,6 +78,11 @@ fun HomeScreen(engine: BowEngine, go: (Screen) -> Unit) {
             } else if (engine.prefs.offsetSource == Prefs.OffsetSource.NONE) {
                 Body("Chưa đo độ lệch tiếng. Cứ chơi, game sẽ tự học sau mỗi bài; hoặc đo luôn cho chuẩn (30 giây).")
             }
+            if (engine.calibrated && engine.motion.tiltAvailable && engine.stringModeSetting && engine.stringTilt == null) {
+                Body(if (engine.stringCalNeedsRedo) "Bạn vừa cân chỉnh lại hướng vung nên cần chỉnh lại góc 4 dây."
+                    else "Mới: nghiêng máy để đổi giữa 4 dây Sol, Rê, La, Mi. Chỉnh góc trước (khoảng 20 giây).", Palette.text)
+                BigButton("Chỉnh góc 4 dây", color = Palette.push) { go(Screen.StringCal) }
+            }
             Songs.all.forEach { song -> SongCard(engine, song, enabled = engine.calibrated) { go(Screen.Game(song.id)) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QuietButton("Cân chỉnh lại", Modifier.weight(1f)) { go(Screen.AxisCal) }
@@ -88,7 +92,10 @@ fun HomeScreen(engine: BowEngine, go: (Screen) -> Unit) {
                 QuietButton("Kéo tự do", Modifier.weight(1f)) { go(Screen.Free) }
                 QuietButton("Cài đặt", Modifier.weight(1f)) { go(Screen.Settings) }
             }
-            QuietButton("Thông số âm thanh") { go(Screen.Info) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuietButton("Chỉnh góc 4 dây", Modifier.weight(1f)) { go(Screen.StringCal) }
+                QuietButton("Thông số", Modifier.weight(1f)) { go(Screen.Info) }
+            }
         }
     }
 }
@@ -121,6 +128,10 @@ fun SongCard(engine: BowEngine, song: Song, enabled: Boolean, onPlay: () -> Unit
             if (song.fastestStrokeSec < 0.4) add("nhanh")
         }.joinToString(" · ")
         Text("${song.composer} · ${song.bpm.toInt()} nhịp/phút · $moves", fontSize = 14.sp, color = Palette.dim)
+        if (engine.stringsActive) {
+            Text("Dây: " + song.strings.joinToString(", ") { it.viName }, fontSize = 14.sp,
+                color = if (song.strings.size > 2) Palette.good else Palette.dim)
+        }
         if (song.blurb.isNotEmpty()) Text(song.blurb, fontSize = 14.sp, color = Palette.dim)
         if (best > 0 || stars > 0) {
             Text("Kỷ lục: $best điểm " + "★".repeat(stars) + "☆".repeat(3 - stars), fontSize = 15.sp, color = Palette.good)
@@ -133,6 +144,7 @@ fun SettingsScreen(engine: BowEngine, go: (Screen) -> Unit) {
     var cue by remember { mutableStateOf(engine.prefs.cueTicks) }
     var canLeave by remember { mutableStateOf(engine.prefs.audienceCanLeave) }
     var left by remember { mutableStateOf(engine.prefs.leftHanded) }
+    var strings by remember { mutableStateOf(engine.stringModeSetting) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenColumn {
             Title("Cài đặt")
@@ -145,6 +157,11 @@ fun SettingsScreen(engine: BowEngine, go: (Screen) -> Unit) {
             SettingRow("Cầm máy tay trái", "Đảo mũi tên: KÉO sang trái, ĐẨY sang phải. Nên cân chỉnh lại sau khi đổi.", left) {
                 left = it; engine.prefs.leftHanded = it; Hand.left = it
             }
+            SettingRow("Đổi dây bằng nghiêng máy", "Nghiêng máy để chọn 1 trong 4 dây; nốt ở dây khác phải nghiêng đúng dây. " +
+                "Tắt thì chơi như bản cũ, không cần nghiêng.", strings) {
+                strings = it; engine.stringModeSetting = it
+            }
+            if (strings) QuietButton("Chỉnh góc 4 dây") { go(Screen.StringCal) }
             BigButton("Cân chỉnh lại") { go(Screen.AxisCal) }
             QuietButton("Về menu") { go(Screen.Home) }
         }
@@ -165,15 +182,25 @@ private fun SettingRow(title: String, detail: String, checked: Boolean, onChange
 @Composable
 fun FreeScreen(engine: BowEngine, go: (Screen) -> Unit) {
     var midi by remember { mutableStateOf(62) }
-    LaunchedEffect(midi) { NativeAudio.nativeSetPitch(midiToHz(midi)) }
+    val tilt = engine.stringsActive
+    DisposableEffect(tilt) {
+        engine.freeOpenStrings = tilt
+        onDispose { engine.freeOpenStrings = false }
+    }
+    LaunchedEffect(midi, tilt) { if (!tilt) engine.playNote(midi, null) }
     ScreenColumn {
         Title("Kéo tự do")
-        Body("Vung thử và để ý: tiếng phải bật lên gần như cùng lúc tay bắt đầu vung. " +
-            "Nếu thấy tiếng ra sau tay rõ rệt, ghi lại số \"Vung→tiếng\" bên dưới.")
-        val strings = listOf("Sol" to 55, "Rê" to 62, "La" to 69, "Mi" to 76)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            strings.forEach { (name, m) ->
-                BigButton(name, Modifier.weight(1f), color = if (m == midi) Palette.pull else Palette.panel) { midi = m }
+        if (tilt) {
+            Body("Nghiêng máy để chọn dây (làn sáng), vung để kéo. Thử giữ một dây rồi vung mạnh xem có bị nhảy dây không.")
+            StringLanes(engine)
+        } else {
+            Body("Vung thử và để ý: tiếng phải bật lên gần như cùng lúc tay bắt đầu vung. " +
+                "Nếu thấy tiếng ra sau tay rõ rệt, ghi lại số \"Vung→tiếng\" bên dưới.")
+            val strings = listOf("Sol" to 55, "Rê" to 62, "La" to 69, "Mi" to 76)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                strings.forEach { (name, m) ->
+                    BigButton(name, Modifier.weight(1f), color = if (m == midi) Palette.pull else Palette.panel) { midi = m }
+                }
             }
         }
         BowMeter(engine)
@@ -198,6 +225,9 @@ fun measurementText(engine: BowEngine): String {
         }
         append("Trễ ra loa (Oboe): ${fmtMs(r.outputLatencyMs)}\n")
         append("Cảm biến: ${engine.motion.sensorName} (${engine.motion.source}), ${r.sensorRateHz.roundToInt()} Hz, giao ${"%.1f".format(r.sensorDelayMs)} ms\n")
+        append("Cảm biến nghiêng: ${engine.motion.tiltName}")
+        engine.stringTilt?.let { append(", 4 dây trải ${it.spanDeg.roundToInt()}°") }
+        append("\n")
         append("Ước tính vung→tiếng: ${fmtMs(r.motionToSoundMs)}\n")
         append("Lệch đã chỉnh: ${r.offsetMs.roundToInt()} ms (${engine.prefs.offsetSource.label})\n")
         append("Đồng hồ bài: ${if (r.usesTimestamps) "timestamp của loa" else "ước tính (máy không báo timestamp)"}\n")

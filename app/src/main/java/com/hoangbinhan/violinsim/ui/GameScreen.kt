@@ -47,6 +47,7 @@ import com.hoangbinhan.violinsim.core.BowDir
 import com.hoangbinhan.violinsim.core.Grade
 import com.hoangbinhan.violinsim.core.MissReason
 import com.hoangbinhan.violinsim.core.Songs
+import com.hoangbinhan.violinsim.core.ViolinString
 import com.hoangbinhan.violinsim.game.BowEngine
 import com.hoangbinhan.violinsim.game.GameSession
 import kotlinx.coroutines.isActive
@@ -191,6 +192,21 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
     val lineY = h * 0.74f
     val topY = h * 0.16f
     val ink = Color(0xFF1A1420)
+    val lanes = session.strings
+
+    // String mode: 4 lanes G D A E, the one the tilt picks is lit (spec 007).
+    if (lanes) {
+        val cur = engine.currentString
+        ViolinString.entries.forEachIndexed { i, st ->
+            val cx = laneCenter(i) * w
+            val lit = st == cur
+            drawRect(stringColor(st).copy(alpha = if (lit) 0.22f else 0.06f), Offset(cx - w * 0.12f, 0f), Size(w * 0.24f, lineY))
+            if (lit) drawLine(stringColor(st), Offset(cx - w * 0.12f, lineY), Offset(cx + w * 0.12f, lineY), strokeWidth = 22f)
+            val nm = measurer.measure(st.viName, TextStyle(fontSize = if (lit) 22.sp else 17.sp, fontWeight = FontWeight.Black,
+                color = if (lit) stringColor(st) else Palette.dim))
+            drawText(nm, topLeft = Offset(cx - nm.size.width / 2, lineY + 14f))
+        }
+    }
 
     // Next note: tint the bottom of the screen with its direction color (readable from the corner of the eye).
     val next = if (now.isNaN()) null else song.notes.firstOrNull { judge.mark(it.index) == null && song.timeOf(it) > t - judge.goodWindowSec }
@@ -202,9 +218,9 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
             next.strong -> " MẠNH"
             next.soft -> " nhẹ"
             else -> ""
-        }
-        val label = measurer.measure(word, TextStyle(fontSize = 50.sp, fontWeight = FontWeight.Black, color = dirColor(next.dir)))
-        drawText(label, topLeft = Offset((w - label.size.width) / 2, lineY + (h - lineY - label.size.height) / 2))
+        } + if (lanes) " · ${next.string.viName}" else ""
+        val label = measurer.measure(word, TextStyle(fontSize = if (lanes) 40.sp else 50.sp, fontWeight = FontWeight.Black, color = dirColor(next.dir)))
+        drawText(label, topLeft = Offset((w - label.size.width) / 2, lineY + (h - lineY - label.size.height) / 2 + if (lanes) 18f else 0f))
     }
 
     // Hit line.
@@ -219,8 +235,13 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
         if (judge.mark(n.index) != null) continue
         val y = lineY - (dt / APPROACH_SEC).toFloat() * (lineY - topY)
         val color = dirColor(n.dir)
-        val noteW = w * when { n.strong -> 0.9f; n.soft -> 0.6f; else -> 0.8f }
-        val left = (w - noteW) / 2
+        val noteW = w * if (lanes) {
+            when { n.strong -> 0.235f; n.soft -> 0.17f; else -> 0.21f }
+        } else {
+            when { n.strong -> 0.9f; n.soft -> 0.6f; else -> 0.8f }
+        }
+        val cx = if (lanes) laneCenter(n.string.ordinal) * w else w / 2
+        val left = cx - noteW / 2
         val tl = Offset(left, y - noteH / 2)
         val sz = Size(noteW, noteH)
         if (n.soft) {
@@ -230,8 +251,8 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
             drawRoundRect(color, tl, sz, CornerRadius(28f))
         }
         if (n.strong) drawRoundRect(Palette.text, tl, sz, CornerRadius(28f), style = Stroke(10f))
-        drawBigArrow(n.dir, ink, noteW * 0.5f, noteH * 0.62f, Offset(w / 2, y))
-        val tag = when { n.strong -> "MẠNH"; n.soft -> "nhẹ"; else -> null }
+        drawBigArrow(n.dir, ink, noteW * if (lanes) 0.72f else 0.5f, noteH * 0.62f, Offset(cx, y))
+        val tag = if (lanes) null else when { n.strong -> "MẠNH"; n.soft -> "nhẹ"; else -> null }
         if (tag != null) {
             val tg = measurer.measure(tag, TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black, color = if (n.soft) Palette.text else ink))
             drawText(tg, topLeft = Offset(left + 20f, y - tg.size.height / 2))
@@ -259,6 +280,7 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
         val c = when (fb.grade) { Grade.PERFECT -> Palette.perfect; Grade.GOOD -> Palette.good; Grade.MISS -> Palette.miss }
         val word = when {
             fb.reason == MissReason.WRONG_DIRECTION -> "sai chiều"
+            fb.reason == MissReason.WRONG_STRING -> "sai dây"
             fb.grade == Grade.PERFECT -> "hoàn hảo"
             fb.grade == Grade.GOOD -> if (fb.errorMs > 0) "tốt (trễ)" else "tốt (sớm)"
             else -> "trượt"

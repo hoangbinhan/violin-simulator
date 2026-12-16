@@ -27,6 +27,27 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("left_handed", false)
         set(v) = sp.edit().putBoolean("left_handed", v).apply()
 
+    /** Tilt picks one of 4 strings (spec 007). Used only once the string angles are set. */
+    var stringMode: Boolean
+        get() = sp.getBoolean("string_mode", true)
+        set(v) = sp.edit().putBoolean("string_mode", v).apply()
+
+    /** Gravity directions (phone coordinates) at the G and E strings, or null before calibration. */
+    fun loadStringCal(): Pair<Vec3, Vec3>? {
+        if (!sp.getBoolean("string_cal", false)) return null
+        fun v(k: String) = Vec3(sp.getFloat("${k}x", 0f), sp.getFloat("${k}y", 0f), sp.getFloat("${k}z", 1f))
+        return v("sg") to v("se")
+    }
+
+    fun saveStringCal(atG: Vec3, atE: Vec3) {
+        sp.edit().putBoolean("string_cal", true)
+            .putFloat("sgx", atG.x).putFloat("sgy", atG.y).putFloat("sgz", atG.z)
+            .putFloat("sex", atE.x).putFloat("sey", atE.y).putFloat("sez", atE.z)
+            .apply()
+    }
+
+    fun clearStringCal() = sp.edit().putBoolean("string_cal", false).apply()
+
     /** Where the timing offset came from. */
     enum class OffsetSource(val label: String) { NONE("chưa đo"), MEASURED("đã đo"), LEARNED("tự học sau bài") }
 

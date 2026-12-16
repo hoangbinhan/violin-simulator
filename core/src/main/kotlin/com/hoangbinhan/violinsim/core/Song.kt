@@ -22,6 +22,8 @@ data class Note(
     val midi: Int,
     val dir: BowDir,
     val dynamic: Dynamic = Dynamic.NORMAL,
+    /** The string a violinist would play this note on in first position (spec 007). */
+    val string: ViolinString = ViolinString.forMidi(midi),
 ) {
     val freqHz: Float get() = midiToHz(midi)
     val strong: Boolean get() = dynamic == Dynamic.STRONG
@@ -64,6 +66,8 @@ class Song(
 
     val hasStrong: Boolean get() = notes.any { it.strong }
     val hasSoft: Boolean get() = notes.any { it.soft }
+    /** Strings the melody uses, low to high. */
+    val strings: List<ViolinString> get() = notes.map { it.string }.distinct().sorted()
     /** Shortest gap between two strokes, in seconds (how fast the song gets). */
     val fastestStrokeSec: Double get() = notes.zipWithNext().minOfOrNull { (a, b) -> timeOf(b) - timeOf(a) } ?: secPerBeat
 

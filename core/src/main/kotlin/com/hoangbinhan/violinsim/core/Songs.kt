@@ -7,6 +7,7 @@ package com.hoangbinhan.violinsim.core
 object Songs {
     // MIDI note numbers used below.
     private const val E2 = 40
+    private const val C3 = 48
     private const val G2 = 43
     private const val A2 = 45
     private const val B2 = 47
@@ -17,6 +18,7 @@ object Songs {
     private const val GS3 = 56
     private const val A3 = 57
     private const val B3 = 59
+    private const val C4 = 60
     private const val CS4 = 61
     private const val D4 = 62
     private const val E4 = 64
@@ -24,10 +26,12 @@ object Songs {
     private const val G4 = 67
     private const val A4 = 69
     private const val B4 = 71
+    private const val C5 = 72
     private const val CS5 = 73
     private const val D5 = 74
     private const val E5 = 76
     private const val FS5 = 78
+    private const val G5 = 79
 
     private val D_MAJ = listOf(D3, A3, D4, FS4)
     private val G_MAJ = listOf(G2, G3, B3, D4)
@@ -35,6 +39,8 @@ object Songs {
     private val E_MAJ = listOf(E2, GS3, B3, E4)
     private val B_MIN = listOf(B2, FS3, B3, D4)
     private val FS_MIN = listOf(FS2, FS3, A3, CS4)
+    private val E_MIN = listOf(E2, G3, B3, E4)
+    private val C_MAJ = listOf(C3, G3, C4, E4)
 
     /**
      * "Twinkle, Twinkle, Little Star": French folk tune "Ah! vous dirai-je, maman" (1761), also
@@ -144,7 +150,48 @@ object Songs {
         )
     }
 
-    val all: List<Song> by lazy { listOf(twinkle, odeToJoy, canon, jingleBells) }
+    /**
+     * "Bốn dây buông": the four open strings G D A E, up and down, first in long bows then in
+     * quarter notes. An exercise written for this project. Practice song for tilt strings (spec 007).
+     */
+    val openStrings: Song by lazy {
+        val up = listOf(G3, G3, D4, D4, A4, A4, E5, E5)
+        val down = listOf(E5, E5, A4, A4, D4, D4, G3, G3)
+        val slow = (up + down).map { it to 2.0 }
+        val fast = (up + down).map { it to 1.0 }
+        val melody = slow + fast + listOf(G3 to 4.0)
+        val chordFor = mapOf(G3 to G_MAJ, D4 to D_MAJ, A4 to A_MAJ, E5 to E_MIN)
+        val chords = ArrayList<Pair<Double, List<Int>>>()
+        var beat = 0.0
+        for ((midi, len) in melody) {
+            val ch = chordFor.getValue(midi)
+            if (chords.lastOrNull()?.second != ch) chords += beat to ch
+            beat += len
+        }
+        Song.build(
+            "open4", "Bốn dây buông", "Bài tập", bpm = 72.0, melody = melody, chords = chords,
+            difficulty = Difficulty.PRACTICE, canFail = false,
+            blurb = "Tập nghiêng máy đổi đủ 4 dây: Sol, Rê, La, Mi. Khán giả không bỏ về.",
+        )
+    }
+
+    /** G major scale over two octaves, up and down: every string, one after another. Exercise. */
+    val gScale: Song by lazy {
+        val up = listOf(G3, A3, B3, C4, D4, E4, FS4, G4, A4, B4, C5, D5, E5, FS5, G5)
+        val down = up.reversed().drop(1).dropLast(1)
+        val melody = (up + down).map { it to 1.0 } + listOf(G3 to 4.0)
+        val chords = listOf(
+            0.0 to G_MAJ, 4.0 to C_MAJ, 8.0 to D_MAJ, 12.0 to G_MAJ,
+            16.0 to C_MAJ, 20.0 to D_MAJ, 24.0 to G_MAJ, 26.0 to D_MAJ, 28.0 to G_MAJ,
+        )
+        Song.build(
+            "gscale", "Gam Sol trưởng 2 quãng tám", "Bài tập", bpm = 76.0, melody = melody, chords = chords,
+            difficulty = Difficulty.MEDIUM,
+            blurb = "Đi lên rồi đi xuống qua cả 4 dây, mỗi dây 4 nốt.",
+        )
+    }
+
+    val all: List<Song> by lazy { listOf(twinkle, openStrings, odeToJoy, gScale, canon, jingleBells) }
 
     fun byId(id: String): Song = all.firstOrNull { it.id == id } ?: odeToJoy
 

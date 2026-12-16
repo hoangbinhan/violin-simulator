@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 /** One line per common mistake: what happened and what to do about it. */
 fun mistakeTip(m: Mistake, count: Int, j: Judge): String = when (m) {
     Mistake.WRONG_DIRECTION -> "Sai chiều $count lần: nhìn màu và mũi tên ở đáy màn hình, cam là kéo, xanh là đẩy."
+    Mistake.WRONG_STRING -> "Sai dây $count lần: nghiêng máy sang đúng làn của nốt trước khi vung; làn đang sáng là dây bạn đang chọn."
     Mistake.LATE -> "Vung trễ $count lần" + (j.meanErrorMs?.takeIf { it > 0 }?.let { " (TB ${it.roundToInt()} ms)" } ?: "") +
         ": bắt đầu vung ngay khi nốt chạm vạch trắng."
     Mistake.EARLY -> "Vung sớm $count lần: chờ nốt chạm vạch trắng rồi mới vung."

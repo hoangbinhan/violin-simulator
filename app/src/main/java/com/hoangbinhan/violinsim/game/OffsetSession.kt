@@ -5,7 +5,6 @@ import com.hoangbinhan.violinsim.audio.SongClock
 import com.hoangbinhan.violinsim.core.OffsetCalibrator
 import com.hoangbinhan.violinsim.core.Songs
 import com.hoangbinhan.violinsim.core.StrokeEvent
-import com.hoangbinhan.violinsim.core.midiToHz
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Calibration step 2: stroke along with clicks; measures the player's timing offset. */
@@ -17,7 +16,7 @@ class OffsetSession(private val engine: BowEngine) {
 
     fun start() {
         onsets.clear()
-        NativeAudio.nativeSetPitch(midiToHz(62))
+        engine.playNote(62, null)
         // Cue ticks on: the clicks are the song.
         SongClock.start(NativeAudio.startSong(song.soundEvents(cueTicks = true), delaySec = 0.8f))
         engine.strokeListener = BowEngine.StrokeListener { e, t ->

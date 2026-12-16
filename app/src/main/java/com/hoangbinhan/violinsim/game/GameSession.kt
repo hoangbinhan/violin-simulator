@@ -23,7 +23,9 @@ data class Feedback(val grade: Grade, val reason: MissReason, val errorMs: Float
 class GameSession(private val engine: BowEngine, val song: Song) {
     enum class State { READY, PLAYING, PAUSED, FAILED, FINISHED }
 
-    val judge = Judge(song, failEnabled = engine.prefs.audienceCanLeave)
+    /** Tilt picks the string and wrong strings are judged (spec 007). Fixed for this play. */
+    val strings: Boolean = engine.stringsActive
+    val judge = Judge(song, failEnabled = engine.prefs.audienceCanLeave, checkStrings = strings)
     @Volatile var feedback: Feedback? = null; private set
     @Volatile private var hitNote: Note? = null
     @Volatile var state = State.READY; private set
@@ -45,7 +47,7 @@ class GameSession(private val engine: BowEngine, val song: Song) {
 
     fun start() {
         val events = song.soundEvents(cueTicks = engine.prefs.cueTicks)
-        NativeAudio.nativeSetPitch(song.notes.first().freqHz)
+        play(song.notes.first())
         SongClock.start(NativeAudio.startSong(events, delaySec = 0.8f))
         engine.strokeListener = BowEngine.StrokeListener { e, t -> onStroke(e, t) }
         state = State.PLAYING
@@ -70,7 +72,7 @@ class GameSession(private val engine: BowEngine, val song: Song) {
         val countIn = 3
         val events = song.resumeEvents(from, cueTicks = engine.prefs.cueTicks, countIn = countIn)
         val firstSec = from - countIn * song.secPerBeat
-        song.notes.firstOrNull { song.timeOf(it) >= from }?.let { NativeAudio.nativeSetPitch(it.freqHz) }
+        song.notes.firstOrNull { song.timeOf(it) >= from }?.let { play(it) }
         SongClock.start(NativeAudio.startSong(events, delaySec = 0.3f, fromSec = firstSec))
         engine.strokeListener = BowEngine.StrokeListener { e, t -> onStroke(e, t) }
         state = State.PLAYING
@@ -116,6 +118,9 @@ class GameSession(private val engine: BowEngine, val song: Song) {
         learnedOffset = old to new
     }
 
+    /** Sets the violin's pitch for [n]; in string mode the sound follows the string the tilt picks. */
+    private fun play(n: Note) = engine.playNote(n.midi, if (strings) n.string else null)
+
     private fun onJudgeEvent(e: JudgeEvent) {
         if (e is JudgeEvent.Failed) {
             state = State.FAILED
@@ -129,9 +134,11 @@ class GameSession(private val engine: BowEngine, val song: Song) {
         if (songTime.isNaN() || state != State.PLAYING) return
         when (e) {
             is StrokeEvent.Onset -> {
-                when (val r = judge.onStroke(songTime - offsetSec, e.dir)) {
+                val held = if (strings) engine.currentString else null
+                val nearest = if (strings) engine.nearestString else null
+                when (val r = judge.onStroke(songTime - offsetSec, e.dir, held, nearest)) {
                     is JudgeResult.Hit -> {
-                        NativeAudio.nativeSetPitch(r.note.freqHz)
+                        play(r.note)
                         hitNote = if (r.grade == Grade.MISS) null else r.note
                         feedback = Feedback(r.grade, r.reason, r.errorMs, System.nanoTime())
                     }

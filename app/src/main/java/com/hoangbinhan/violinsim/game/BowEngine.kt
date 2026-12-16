@@ -8,9 +8,12 @@ import com.hoangbinhan.violinsim.audio.NativeAudio
 import com.hoangbinhan.violinsim.audio.SongClock
 import com.hoangbinhan.violinsim.core.AxisCalibrator
 import com.hoangbinhan.violinsim.core.BowProfile
+import com.hoangbinhan.violinsim.core.StringSelector
+import com.hoangbinhan.violinsim.core.StringTilt
 import com.hoangbinhan.violinsim.core.StrokeDetector
 import com.hoangbinhan.violinsim.core.StrokeEvent
 import com.hoangbinhan.violinsim.core.Vec3
+import com.hoangbinhan.violinsim.core.ViolinString
 import com.hoangbinhan.violinsim.core.midiToHz
 import com.hoangbinhan.violinsim.data.Prefs
 import com.hoangbinhan.violinsim.input.MotionInput
@@ -46,13 +49,98 @@ class BowEngine(context: Context) {
     /** Bumped on every pause; a running song checks it to know the audio was interrupted. */
     @Volatile var generation: Int = 0; private set
 
+    // ---- Strings by tilt (spec 007) ----
+
+    /** Calibrated tilt mapping, or null before the string angles are set (or when they no longer fit the bow axis). */
+    @Volatile var stringTilt: StringTilt? = null; private set
+    @Volatile var stringModeSetting: Boolean = prefs.stringMode
+        set(v) { field = v; prefs.stringMode = v; updatePitch() }
+    /** Songs judge strings and draw 4 lanes. */
+    val stringsActive: Boolean get() = stringTilt != null && stringModeSetting
+
+    private val selector = StringSelector()
+    /** Latest "up" direction in phone coordinates, null until the tilt sensor reports. */
+    @Volatile var liveGravity: Vec3? = null; private set
+    /** 0 = G, 1 = E, NaN before calibration. */
+    @Volatile var tiltPosition: Float = Float.NaN; private set
+    /** String the tilt picks now (with hysteresis), null before calibration. */
+    @Volatile var currentString: ViolinString? = null; private set
+    /** Closest string without hysteresis. */
+    @Volatile var nearestString: ViolinString? = null; private set
+
+    /** Free play: the bow sounds the open string the tilt picks. */
+    @Volatile var freeOpenStrings: Boolean = false
+        set(v) { field = v; updatePitch() }
+    @Volatile private var noteMidi: Int = 62
+    @Volatile private var noteString: ViolinString? = null
+    private var sentMidi = -1
+
     init {
         motion.listener = MotionInput.Listener { t, v -> onSample(t, v) }
+        motion.gravityListener = { g -> onGravity(g) }
+        rebuildTilt()
+    }
+
+    /** Recomputes the tilt mapping from the saved string angles and the current bow axis. */
+    private fun rebuildTilt() {
+        val cal = prefs.loadStringCal()
+        stringTilt = cal?.let { (g, e) -> (StringTilt.create(g, e, profile.axis) as? StringTilt.Result.Ok)?.tilt }
+        selector.reset()
+        currentString = null
+        nearestString = null
+        tiltPosition = Float.NaN
+    }
+
+    /** True when string angles were saved but no longer work with a new bow axis. */
+    val stringCalNeedsRedo: Boolean get() = stringTilt == null && prefs.loadStringCal() != null
+
+    fun setStringCalibration(atG: Vec3, atE: Vec3) {
+        prefs.saveStringCal(atG, atE)
+        rebuildTilt()
+    }
+
+    /**
+     * The note being played. With [string] (string mode) the sound follows the tilt: bowing another
+     * string plays the same finger on that string, like a real violin. Without it the note plays as is.
+     */
+    fun playNote(midi: Int, string: ViolinString?) {
+        noteMidi = midi
+        noteString = string
+        updatePitch()
+    }
+
+    private fun updatePitch() {
+        val cur = currentString
+        val ns = noteString
+        val midi = when {
+            freeOpenStrings && cur != null && stringsActive -> cur.openMidi
+            ns != null && cur != null && stringsActive -> ViolinString.shiftedMidi(noteMidi, ns, cur)
+            else -> noteMidi
+        }
+        if (midi != sentMidi) {
+            sentMidi = midi
+            NativeAudio.nativeSetPitch(midiToHz(midi))
+        }
+    }
+
+    private fun onGravity(g: Vec3) {
+        liveGravity = g
+        val t = stringTilt ?: return
+        val pos = t.position(g)
+        tiltPosition = pos
+        val zone = selector.feed(pos)
+        nearestString = ViolinString.entries[selector.nearest(pos)]
+        val s = ViolinString.entries[zone]
+        if (s != currentString) {
+            currentString = s
+            updatePitch()
+        }
     }
 
     fun resume() {
         audioOk = NativeAudio.nativeStart()
-        NativeAudio.nativeSetPitch(midiToHz(62))
+        sentMidi = -1
+        updatePitch()
         motion.start()
     }
 
@@ -73,6 +161,7 @@ class BowEngine(context: Context) {
         detector.offThreshold = p.offThreshold
         detector.reset()
         prefs.saveProfile(p)
+        rebuildTilt()
     }
 
     /** Stores a new timing offset (from calibration step 2 or learned after a song). */

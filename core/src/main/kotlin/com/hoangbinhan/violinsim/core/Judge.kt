@@ -5,10 +5,10 @@ import kotlin.math.min
 
 enum class Grade { PERFECT, GOOD, MISS }
 
-enum class MissReason { NONE, WRONG_DIRECTION, NO_STROKE }
+enum class MissReason { NONE, WRONG_DIRECTION, WRONG_STRING, NO_STROKE }
 
 /** Kinds of mistakes counted for the result screen ("lỗi hay mắc"). */
-enum class Mistake { WRONG_DIRECTION, LATE, EARLY, MISSED, WEAK_STRONG, NOT_SOFT, TOO_HARD, STRAY }
+enum class Mistake { WRONG_DIRECTION, WRONG_STRING, LATE, EARLY, MISSED, WEAK_STRONG, NOT_SOFT, TOO_HARD, STRAY }
 
 /** How a finished stroke's strength compared with what its note asked for. */
 enum class StrengthVerdict { OK, WEAK_ON_STRONG, TOO_LOUD_ON_SOFT, TOO_HARD }
@@ -59,6 +59,8 @@ class Judge(
     private val tooHardRatioStrong: Float = 3.0f,
     /** The audience cannot walk out during the first notes. */
     private val graceNotes: Int = 6,
+    /** When true a stroke on another string than the note's is a miss (spec 007, tilt strings). */
+    val checkStrings: Boolean = false,
 ) {
     private val times = song.notes.map { song.timeOf(it) }
     private val marks = arrayOfNulls<NoteMark>(song.notes.size)
@@ -92,8 +94,13 @@ class Judge(
 
     val multiplier: Int get() = min(4, 1 + combo / 10)
 
+    /**
+     * A stroke started at [time] going [dir]. With [checkStrings], [held] is the string the tilt
+     * picks (with hysteresis) and [nearest] the closest string without hysteresis; either one
+     * matching the note's string counts, which gives a little slack at the borders.
+     */
     @Synchronized
-    fun onStroke(time: Double, dir: BowDir): JudgeResult {
+    fun onStroke(time: Double, dir: BowDir, held: ViolinString? = null, nearest: ViolinString? = null): JudgeResult {
         update(time)
         if (failed) return JudgeResult.Stray
         var best = -1
@@ -120,6 +127,8 @@ class Judge(
         val errMs = (bestErr * 1000).toFloat()
         val result = when {
             dir != note.dir -> JudgeResult.Hit(note, Grade.MISS, MissReason.WRONG_DIRECTION, errMs)
+            checkStrings && held != null && note.string != held && note.string != nearest ->
+                JudgeResult.Hit(note, Grade.MISS, MissReason.WRONG_STRING, errMs)
             abs(bestErr) <= perfectWindowSec -> JudgeResult.Hit(note, Grade.PERFECT, MissReason.NONE, errMs)
             else -> JudgeResult.Hit(note, Grade.GOOD, MissReason.NONE, errMs)
         }
@@ -188,6 +197,7 @@ class Judge(
             Grade.MISS -> {
                 miss++; combo = 0; missStreak++; changeAudience(-9f)
                 if (reason == MissReason.WRONG_DIRECTION) mistakes[Mistake.WRONG_DIRECTION.ordinal]++
+                if (reason == MissReason.WRONG_STRING) mistakes[Mistake.WRONG_STRING.ordinal]++
             }
         }
         score += points[i]

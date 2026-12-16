@@ -20,6 +20,7 @@ feature under [`specs/`](specs/), each with `spec.md`, `plan.md` and `tasks.md`:
 | [004-song-library](specs/004-song-library/spec.md) | Song list, strong/soft notes, settings |
 | [005-low-end-phones](specs/005-low-end-phones/spec.md) | Buffer auto-tuning, cheaper synth, latency warnings |
 | [006-quiet-feedback](specs/006-quiet-feedback/spec.md) | No stage effects, no judging sounds |
+| [007-string-tilt](specs/007-string-tilt/spec.md) | Tilt the phone to pick one of the 4 strings (G D A E) |
 
 Unchecked tasks in each `tasks.md` are the checks still to do on real phones.
 
@@ -37,6 +38,10 @@ the artifact `violin-debug-apk`, unzip, install `app-debug.apk`.
    also learns your offset after every song.
 4. Wide arrows with a white rim (MẠNH) want a bigger, faster swing; see-through dashed ones (nhẹ)
    want a small, slow one. Swinging wildly makes the violin screech.
+5. Strings (v0.3): tilt the phone to pick a string, like a real bow changes angle. Run
+   "Chỉnh góc 4 dây" once: hold the Sol (G) angle, then the Mi (E) angle; Rê and La sit evenly
+   between. In songs, notes fall in 4 lanes (Sol Rê La Mi) and the lit lane is the string you hold.
+   A note on another string is a miss ("sai dây"). Turn it off in Cài đặt to play without tilting.
 
 ## Reading the latency line
 

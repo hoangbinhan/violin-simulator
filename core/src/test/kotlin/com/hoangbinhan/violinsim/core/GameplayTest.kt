@@ -9,9 +9,9 @@ import org.junit.Test
 class GameplayTest {
     @Test
     fun allSongsAreWellFormed() {
-        assertEquals(listOf("twinkle", "ode", "canon", "jingle"), Songs.all.map { it.id })
+        assertEquals(listOf("twinkle", "open4", "ode", "gscale", "canon", "jingle"), Songs.all.map { it.id })
         for (song in Songs.all) {
-            assertTrue(song.title, song.notes.size >= 30)
+            assertTrue(song.title, song.notes.size >= 25)
             // Notes follow each other with no gaps or overlaps and alternate pull/push.
             song.notes.zipWithNext().forEach { (a, b) -> assertEquals(song.title, a.beat + a.beats, b.beat, 1e-9) }
             song.notes.forEachIndexed { i, n -> assertEquals(if (i % 2 == 0) BowDir.PULL else BowDir.PUSH, n.dir) }
