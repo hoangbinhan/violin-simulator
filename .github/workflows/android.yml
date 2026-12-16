@@ -21,10 +21,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests (bow detection, calibration, scoring)
-        run: ./gradlew --no-daemon :core:test
+        run: |
+          for i in 1 2 3; do
+            ./gradlew --no-daemon :core:test && exit 0
+            echo "Attempt $i failed (often a download rate limit); retrying in 60 s"; sleep 60
+          done
+          exit 1
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: |
+          for i in 1 2 3; do
+            ./gradlew --no-daemon :app:assembleDebug && exit 0
+            echo "Attempt $i failed; retrying in 60 s"; sleep 60
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
