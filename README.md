@@ -1,11 +1,11 @@
 # Violin Simulator (Vĩ Violin)
 
 A funny music game where the phone is the violin bow. Swing it in time with the falling arrows,
-keep the audience happy, and dodge the sandals when you don't.
+and keep the audience happy.
 
 What's in it: 4 public-domain songs (practice, easy, medium), pull/push plus strong and soft
-strokes, an audience that cheers, throws sandals and tomatoes, and walks out if you play badly
-enough, a results screen with your most common mistakes, pause/resume, and self-tuning timing.
+strokes, an audience meter that walks out if you play badly enough (no sound effects or flashes:
+just the violin and the music), a results screen with your most common mistakes, pause/resume, and self-tuning timing.
 
 ## Specs (Spec Kit)
 
@@ -16,9 +16,10 @@ feature under [`specs/`](specs/), each with `spec.md`, `plan.md` and `tasks.md`:
 | --- | --- |
 | [001-bow-prototype](specs/001-bow-prototype/spec.md) | Bow detection, synth, calibration, one song |
 | [002-timing-fixes](specs/002-timing-fixes/spec.md) | Offset learned after each song, honest song clock |
-| [003-stage-and-results](specs/003-stage-and-results/spec.md) | Comic reactions, audience walkout, results, pause |
+| [003-stage-and-results](specs/003-stage-and-results/spec.md) | Audience walkout, results, pause (reactions removed in 006) |
 | [004-song-library](specs/004-song-library/spec.md) | Song list, strong/soft notes, settings |
 | [005-low-end-phones](specs/005-low-end-phones/spec.md) | Buffer auto-tuning, cheaper synth, latency warnings |
+| [006-quiet-feedback](specs/006-quiet-feedback/spec.md) | No stage effects, no judging sounds |
 
 Unchecked tasks in each `tasks.md` are the checks still to do on real phones.
 

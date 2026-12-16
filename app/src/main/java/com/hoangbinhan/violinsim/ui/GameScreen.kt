@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -47,15 +46,12 @@ import com.hoangbinhan.violinsim.audio.NativeAudio
 import com.hoangbinhan.violinsim.core.BowDir
 import com.hoangbinhan.violinsim.core.Grade
 import com.hoangbinhan.violinsim.core.MissReason
-import com.hoangbinhan.violinsim.core.Reaction
 import com.hoangbinhan.violinsim.core.Songs
-import com.hoangbinhan.violinsim.core.StrengthVerdict
 import com.hoangbinhan.violinsim.game.BowEngine
 import com.hoangbinhan.violinsim.game.GameSession
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.sin
 
 /** Draws a fat arrow pointing the way [dir] goes on screen (mirrored for left-handed players). */
 fun DrawScope.drawBigArrow(dir: BowDir, color: Color, w: Float, h: Float, c: Offset) {
@@ -76,7 +72,7 @@ fun DrawScope.drawBigArrow(dir: BowDir, color: Color, w: Float, h: Float, c: Off
 }
 
 private const val APPROACH_SEC = 1.6
-private const val WALKOUT_SHOW_SEC = 2.8
+private const val WALKOUT_SHOW_SEC = 2.0
 
 /** Audience mood as a face, readable at a glance from arm's length. */
 fun audienceFace(level: Float): String = when {
@@ -178,9 +174,8 @@ private fun PauseOverlay(onResume: () -> Unit, onRestart: () -> Unit, onQuit: ()
 private fun WalkoutOverlay() {
     Box(Modifier.fillMaxSize().background(Palette.bg.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("🚶🚶‍♀️🚶‍♂️💨", fontSize = 56.sp)
-            Text("Khán giả bỏ về hết!", fontSize = 34.sp, fontWeight = FontWeight.Black, color = Palette.miss, textAlign = TextAlign.Center)
-            Body("Còn mỗi bác bảo vệ ngồi lại…")
+            Text("Khán giả đã bỏ về", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Palette.text, textAlign = TextAlign.Center)
+            Body("Bài dừng ở đây.")
         }
     }
 }
@@ -258,41 +253,19 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
         }
     }
 
-    // Judgement flash + word.
+    // Judgement word: small, still text above the line. No screen flash, no sound (spec 006).
     val fb = session.feedback
-    if (fb != null) {
-        val age = (System.nanoTime() - fb.atNs) / 1e9f
-        if (age < 0.6f) {
-            val c = when (fb.grade) { Grade.PERFECT -> Palette.perfect; Grade.GOOD -> Palette.good; Grade.MISS -> Palette.miss }
-            drawRect(c.copy(alpha = (0.35f * (1f - age / 0.3f)).coerceAtLeast(0f)))
-            val word = when {
-                fb.reason == MissReason.WRONG_DIRECTION -> "SAI CHIỀU!"
-                fb.grade == Grade.PERFECT -> "HOÀN HẢO"
-                fb.grade == Grade.GOOD -> if (fb.errorMs > 0) "TỐT (trễ)" else "TỐT (sớm)"
-                else -> "TRƯỢT"
-            }
-            val tl = measurer.measure(word, TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Black, color = c))
-            drawText(tl, topLeft = Offset((w - tl.size.width) / 2, lineY - noteH * 1.9f))
+    if (fb != null && (System.nanoTime() - fb.atNs) / 1e9f < 0.5f) {
+        val c = when (fb.grade) { Grade.PERFECT -> Palette.perfect; Grade.GOOD -> Palette.good; Grade.MISS -> Palette.miss }
+        val word = when {
+            fb.reason == MissReason.WRONG_DIRECTION -> "sai chiều"
+            fb.grade == Grade.PERFECT -> "hoàn hảo"
+            fb.grade == Grade.GOOD -> if (fb.errorMs > 0) "tốt (trễ)" else "tốt (sớm)"
+            else -> "trượt"
         }
+        val tl = measurer.measure(word, TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c))
+        drawText(tl, topLeft = Offset((w - tl.size.width) / 2, lineY - noteH * 1.4f))
     }
-    // Strength remark, under the judgement word.
-    session.strengthNote?.let { (v, at) ->
-        val age = (System.nanoTime() - at) / 1e9f
-        if (age < 0.8f) {
-            val word = when (v) {
-                StrengthVerdict.WEAK_ON_STRONG -> "mạnh tay lên!"
-                StrengthVerdict.TOO_LOUD_ON_SOFT -> "nhẹ tay thôi…"
-                StrengthVerdict.TOO_HARD -> "KÉÉÉT!"
-                StrengthVerdict.OK -> ""
-            }
-            if (word.isNotEmpty()) {
-                val tl = measurer.measure(word, TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.good))
-                drawText(tl, topLeft = Offset((w - tl.size.width) / 2, lineY - noteH * 0.95f))
-            }
-        }
-    }
-
-    drawStage(session, measurer, lineY)
 
     // Live bow bar at the very bottom.
     val spd = engine.liveSpeed
@@ -302,52 +275,4 @@ private fun DrawScope.drawGame(session: GameSession, engine: BowEngine, measurer
     drawLine(Palette.panel, Offset(0f, barY), Offset(w, barY), strokeWidth = 14f)
     drawLine(if (spd >= 0) Palette.pull else Palette.push, Offset(w / 2, barY),
         Offset(w / 2 + (if (rightward) 1 else -1) * frac * w / 2, barY), strokeWidth = 14f)
-}
-
-/** Flying sandals and tomatoes, snapped strings, applause banners. */
-private fun DrawScope.drawStage(session: GameSession, measurer: TextMeasurer, lineY: Float) {
-    val w = size.width
-    val h = size.height
-    val nowNs = System.nanoTime()
-    for (s in session.shows) {
-        val age = ((nowNs - s.atNs) / 1e9).toFloat()
-        when (s.reaction) {
-            Reaction.THROW_SANDAL, Reaction.THROW_TOMATO -> {
-                val fly = 0.4f
-                val emoji = if (s.reaction == Reaction.THROW_SANDAL) "🩴" else "🍅"
-                if (age < fly) {
-                    // Arc from a bottom corner to the middle of the screen, spinning.
-                    val p = age / fly
-                    val x0 = if (s.fromLeft) -40f else w + 40f
-                    val x = x0 + (w / 2 - x0) * p
-                    val y = h * 0.95f + (h * 0.42f - h * 0.95f) * p - h * 0.25f * sin(p * Math.PI).toFloat()
-                    val tl = measurer.measure(emoji, TextStyle(fontSize = 64.sp))
-                    rotate(degrees = p * 720f * (if (s.fromLeft) 1 else -1), pivot = Offset(x, y)) {
-                        drawText(tl, topLeft = Offset(x - tl.size.width / 2, y - tl.size.height / 2))
-                    }
-                } else if (age < 1.3f) {
-                    val tl = measurer.measure("$emoji BỘP!", TextStyle(fontSize = 44.sp, fontWeight = FontWeight.Black, color = Palette.miss))
-                    drawText(tl, topLeft = Offset((w - tl.size.width) / 2, h * 0.42f - tl.size.height / 2))
-                }
-            }
-            Reaction.STRING_SNAP -> if (age < 1.1f) {
-                val tl = measurer.measure("PỰC! Đứt dây 🎻", TextStyle(fontSize = 38.sp, fontWeight = FontWeight.Black, color = Palette.miss))
-                val shake = 12f * sin(age * 60f) * (1.1f - age)
-                drawText(tl, topLeft = Offset((w - tl.size.width) / 2 + shake, h * 0.30f))
-            }
-            Reaction.SCREECH -> if (age < 0.6f) {
-                drawRect(Palette.miss.copy(alpha = 0.25f * (1f - age / 0.6f)))
-            }
-            Reaction.APPLAUSE, Reaction.BRAVO -> if (age < 1.6f) {
-                val text = if (s.reaction == Reaction.BRAVO) "👏 BRAVO! Chuỗi ${s.combo} 👏" else "👏 Chuỗi ${s.combo}!"
-                val tl = measurer.measure(text, TextStyle(fontSize = 34.sp, fontWeight = FontWeight.Black, color = Palette.good))
-                drawText(tl, topLeft = Offset((w - tl.size.width) / 2, lineY + 8f - age * 40f - tl.size.height * 2.2f))
-            }
-            Reaction.OVATION -> if (age < 3f) {
-                val tl = measurer.measure("🌹 👏 🌹 👏 🌹", TextStyle(fontSize = 48.sp))
-                drawText(tl, topLeft = Offset((w - tl.size.width) / 2, h * 0.3f))
-            }
-            Reaction.SQUEAK, Reaction.WALKOUT -> Unit // the judgement word and the overlay cover these
-        }
-    }
 }

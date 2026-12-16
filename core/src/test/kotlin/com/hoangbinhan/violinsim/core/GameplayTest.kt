@@ -117,23 +117,6 @@ class GameplayTest {
     }
 
     @Test
-    fun stageReactions() {
-        val d = StageDirector()
-        fun marked(g: Grade, r: MissReason = MissReason.NONE, combo: Int = 0, streak: Int = 0, aud: Float = 60f) =
-            JudgeEvent.Marked(0, g, r, combo, streak, aud)
-        assertEquals(listOf(Reaction.SQUEAK), d.react(marked(Grade.MISS, MissReason.WRONG_DIRECTION, streak = 1), 1.0))
-        assertEquals(listOf(Reaction.STRING_SNAP), d.react(marked(Grade.MISS, MissReason.NO_STROKE, streak = 3), 2.0))
-        assertEquals(listOf(Reaction.APPLAUSE), d.react(marked(Grade.PERFECT, combo = 10), 3.0))
-        assertEquals(listOf(Reaction.BRAVO), d.react(marked(Grade.GOOD, combo = 30), 4.0))
-        assertEquals(listOf(Reaction.THROW_SANDAL), d.react(marked(Grade.MISS, MissReason.NO_STROKE, streak = 1, aud = 20f), 5.0))
-        // Cooldown, then a tomato.
-        assertTrue(d.react(marked(Grade.MISS, MissReason.NO_STROKE, streak = 2, aud = 15f), 5.5).isEmpty())
-        assertEquals(listOf(Reaction.THROW_TOMATO), d.react(marked(Grade.MISS, MissReason.NO_STROKE, streak = 4, aud = 10f), 7.0))
-        assertEquals(listOf(Reaction.SCREECH), d.react(JudgeEvent.StrokeEnded(StrengthVerdict.TOO_HARD, 0, 0, 60f), 8.0))
-        assertEquals(listOf(Reaction.WALKOUT), d.react(JudgeEvent.Failed(0, 0, 0f), 9.0))
-    }
-
-    @Test
     fun offsetLearnerMovesHalfwayAndIgnoresNoise() {
         assertEquals(20f, OffsetLearner.adjust(0f, 40f, hits = 30)!!, 1e-3f)
         assertEquals(-10f, OffsetLearner.adjust(10f, -40f, hits = 30)!!, 1e-3f)

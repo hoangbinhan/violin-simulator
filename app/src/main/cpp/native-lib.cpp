@@ -37,16 +37,6 @@ Java_com_hoangbinhan_violinsim_audio_NativeAudio_nativeSetPitch(JNIEnv*, jobject
     gEngine.setPitch(hz);
 }
 
-JNIEXPORT void JNICALL
-Java_com_hoangbinhan_violinsim_audio_NativeAudio_nativeSqueak(JNIEnv*, jobject) {
-    gEngine.squeak();
-}
-
-JNIEXPORT void JNICALL
-Java_com_hoangbinhan_violinsim_audio_NativeAudio_nativeFx(JNIEnv*, jobject, jint type) {
-    gEngine.fx(type);
-}
-
 JNIEXPORT jlong JNICALL
 Java_com_hoangbinhan_violinsim_audio_NativeAudio_nativeStartSong(
         JNIEnv* env, jobject, jfloatArray times, jintArray kinds, jfloatArray freqs,

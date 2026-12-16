@@ -12,8 +12,6 @@ object NativeAudio {
     external fun nativeStop()
     external fun nativeSetBow(level: Float)
     external fun nativeSetPitch(hz: Float)
-    external fun nativeSqueak()
-    external fun nativeFx(type: Int)
     external fun nativeStartSong(
         times: FloatArray, kinds: IntArray, freqs: FloatArray, durs: FloatArray, gains: FloatArray, delaySec: Float,
     ): Long
@@ -41,11 +39,6 @@ object NativeAudio {
         )
         return first - Math.round(fromSec * nativeSampleRate())
     }
-
-    /** Comic stage sounds, synthesized in Synth.h (codes match FxType there). */
-    enum class Fx(val code: Int) { SCREECH(1), STRING_SNAP(2), APPLAUSE(3), THROW(4), SAD_HORN(5), BRAVO(6) }
-
-    fun fx(f: Fx) = nativeFx(f.code)
 
     /** Stream details for the on-screen readout. */
     data class StreamInfo(

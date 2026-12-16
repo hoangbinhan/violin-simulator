@@ -2,7 +2,8 @@
 
 **Feature Branch**: `003-stage-and-results`
 **Created**: 2026-12-16
-**Status**: Implemented (not yet run on a real phone)
+**Status**: Partly superseded by [006-quiet-feedback](../006-quiet-feedback/spec.md): the comic
+reactions (User Story 1) and the sad horn were removed at the player's request. Walkout and results remain.
 **Input**: Requirements doc (game nhạc hài: audience meter, funny reactions, results screen) and the
 coordinator's list: screech, string snap, sandals, audience meter that can fail, combo, results with
 stars, common mistakes and replay. Resolves the doc's open question "fail mid-song or not": yes,

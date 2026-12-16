@@ -32,11 +32,6 @@ public:
     // Sensor thread.
     void setBow(float level) { mBowLevel.store(level, std::memory_order_relaxed); }
     void setPitch(float hz) { mPitch.store(hz, std::memory_order_relaxed); }
-    void squeak() { mSqueakRequests.fetch_add(1, std::memory_order_relaxed); }
-    // Any thread: plays a comic effect (FxType in Synth.h).
-    void fx(int type) {
-        if (type > 0 && type < FX_COUNT) mFxRequests[type].fetch_add(1, std::memory_order_relaxed);
-    }
 
     // Schedules events at song time (seconds) and starts the song after delaySec.
     // Returns the absolute frame of song time 0.
@@ -71,10 +66,6 @@ private:
 
     std::atomic<float> mBowLevel{0.f};
     std::atomic<float> mPitch{293.66f};
-    std::atomic<int> mSqueakRequests{0};
-    int mSqueakHandled = 0;
-    std::atomic<int> mFxRequests[FX_COUNT] = {};
-    int mFxHandled[FX_COUNT] = {};
     std::atomic<int32_t> mXRuns{0};
 
     // Raises the buffer one burst at a time when the phone can't keep up (glitches), starting
@@ -88,14 +79,10 @@ private:
 
     // Audio-thread state.
     ViolinVoice mViolin;
-    SqueakVoice mSqueak;
     static constexpr int kPlucks = 24;
     static constexpr int kTicks = 6;
     PluckVoice mPlucks[kPlucks];
     TickVoice mTicks[kTicks];
-    static constexpr int kFx = 4;
-    FxVoice mFx[kFx];
-    int mNextFx = 0;
     int mNextPluck = 0, mNextTick = 0;
     bool mVoicesReady = false;
 };

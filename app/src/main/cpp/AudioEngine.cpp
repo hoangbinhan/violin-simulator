@@ -37,7 +37,6 @@ bool AudioEngine::openStream() {
         *mStream, std::min(mStream->getBufferCapacityInFrames(), mStream->getFramesPerBurst() * 8));
     mFrameCounter.store(0, std::memory_order_release);
     mXRuns.store(0);
-    for (int i = 0; i < FX_COUNT; ++i) mFxHandled[i] = mFxRequests[i].load();
     mVoicesReady = false;
     r = mStream->requestStart();
     if (r != oboe::Result::OK) {
@@ -147,29 +146,14 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* stream, vo
     const float sr = static_cast<float>(stream->getSampleRate());
     if (!mVoicesReady) {
         mViolin.init(sr);
-        mSqueak.init(sr);
-        for (auto& f : mFx) f.init(sr);
         mVoicesReady = true;
     }
     if (mTuner) mTuner->tune();
     if (auto x = stream->getXRunCount()) mXRuns.store(x.value(), std::memory_order_relaxed);
-    for (int type = 1; type < FX_COUNT; ++type) {
-        const int req = mFxRequests[type].load(std::memory_order_relaxed);
-        if (req != mFxHandled[type]) {
-            mFxHandled[type] = req;
-            mFx[mNextFx].trigger(type);
-            mNextFx = (mNextFx + 1) % kFx;
-        }
-    }
     auto* out = static_cast<float*>(audioData);
     const int channels = stream->getChannelCount();
     const float bow = mBowLevel.load(std::memory_order_relaxed);
     const float pitch = mPitch.load(std::memory_order_relaxed);
-    const int squeaks = mSqueakRequests.load(std::memory_order_relaxed);
-    if (squeaks != mSqueakHandled) {
-        mSqueakHandled = squeaks;
-        mSqueak.trigger();
-    }
 
     int64_t frame = mFrameCounter.load(std::memory_order_relaxed);
     std::unique_lock<std::mutex> seq(mSeqLock, std::try_to_lock);
@@ -188,10 +172,9 @@ oboe::DataCallbackResult AudioEngine::onAudioReady(oboe::AudioStream* stream, vo
                 }
             }
         }
-        float s = mViolin.render(bow, pitch) + mSqueak.render();
+        float s = mViolin.render(bow, pitch);
         for (auto& p : mPlucks) s += p.render();
         for (auto& t : mTicks) s += t.render();
-        for (auto& f : mFx) s += f.render();
         s = softClip(s * 0.9f);
         for (int c = 0; c < channels; ++c) out[i * channels + c] = s;
     }

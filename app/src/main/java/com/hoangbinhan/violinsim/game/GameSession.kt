@@ -9,28 +9,22 @@ import com.hoangbinhan.violinsim.core.JudgeResult
 import com.hoangbinhan.violinsim.core.MissReason
 import com.hoangbinhan.violinsim.core.Note
 import com.hoangbinhan.violinsim.core.OffsetLearner
-import com.hoangbinhan.violinsim.core.Reaction
 import com.hoangbinhan.violinsim.core.Song
-import com.hoangbinhan.violinsim.core.StageDirector
-import com.hoangbinhan.violinsim.core.StrengthVerdict
 import com.hoangbinhan.violinsim.core.StrokeEvent
 import com.hoangbinhan.violinsim.data.Prefs
-import java.util.concurrent.CopyOnWriteArrayList
 
 /** Last judgement, for the flash and the big text on screen. */
 data class Feedback(val grade: Grade, val reason: MissReason, val errorMs: Float, val atNs: Long)
 
-/** A comic reaction being shown on screen (sandal in the air, "KÉT!" text...). */
-data class StageShow(val reaction: Reaction, val atNs: Long, val combo: Int, val fromLeft: Boolean)
-
-/** One play of a song. */
+/**
+ * One play of a song. Judging is silent and has no stage effects: the only sound is the violin
+ * the player bows plus the accompaniment (spec 006).
+ */
 class GameSession(private val engine: BowEngine, val song: Song) {
     enum class State { READY, PLAYING, PAUSED, FAILED, FINISHED }
 
     val judge = Judge(song, failEnabled = engine.prefs.audienceCanLeave)
-    private val director = StageDirector()
     @Volatile var feedback: Feedback? = null; private set
-    @Volatile var strengthNote: Pair<StrengthVerdict, Long>? = null; private set
     @Volatile private var hitNote: Note? = null
     @Volatile var state = State.READY; private set
     /** When the audience walked out (System.nanoTime), to time the overlay before the results. */
@@ -39,8 +33,6 @@ class GameSession(private val engine: BowEngine, val song: Song) {
     @Volatile private var pausedAt = 0.0
     /** Last song time seen by [frame]; used when the audio stopped before [pause] could read it. */
     @Volatile private var lastSongTime = 0.0
-    private var throwSide = false
-    val shows = CopyOnWriteArrayList<StageShow>()
 
     /** Set after the song when the offset was nudged from how the player hit (old ms, new ms). */
     var learnedOffset: Pair<Float, Float>? = null; private set
@@ -110,10 +102,6 @@ class GameSession(private val engine: BowEngine, val song: Song) {
     private fun finish() {
         state = State.FINISHED
         engine.strokeListener = null
-        when {
-            judge.stars == 3 -> { NativeAudio.fx(NativeAudio.Fx.BRAVO); show(Reaction.OVATION, 0) }
-            judge.stars >= 1 -> NativeAudio.fx(NativeAudio.Fx.APPLAUSE)
-        }
         learnOffset()
     }
 
@@ -134,27 +122,7 @@ class GameSession(private val engine: BowEngine, val song: Song) {
             failedAtNs = System.nanoTime()
             engine.strokeListener = null
             NativeAudio.nativeStopSong()
-            NativeAudio.fx(NativeAudio.Fx.SAD_HORN)
         }
-        for (r in director.react(e, System.nanoTime() / 1e9)) {
-            when (r) {
-                Reaction.SQUEAK -> NativeAudio.nativeSqueak()
-                Reaction.SCREECH -> NativeAudio.fx(NativeAudio.Fx.SCREECH)
-                Reaction.STRING_SNAP -> NativeAudio.fx(NativeAudio.Fx.STRING_SNAP)
-                Reaction.THROW_SANDAL, Reaction.THROW_TOMATO -> NativeAudio.fx(NativeAudio.Fx.THROW)
-                Reaction.APPLAUSE -> NativeAudio.fx(NativeAudio.Fx.APPLAUSE)
-                Reaction.BRAVO, Reaction.OVATION -> NativeAudio.fx(NativeAudio.Fx.BRAVO)
-                Reaction.WALKOUT -> Unit // sad horn above
-            }
-            show(r, e.combo)
-        }
-    }
-
-    private fun show(r: Reaction, combo: Int) {
-        val now = System.nanoTime()
-        shows.removeAll { now - it.atNs > 3_000_000_000L }
-        if (r == Reaction.THROW_SANDAL || r == Reaction.THROW_TOMATO) throwSide = !throwSide
-        shows += StageShow(r, now, combo, throwSide)
     }
 
     private fun onStroke(e: StrokeEvent, songTime: Double) {
@@ -171,8 +139,7 @@ class GameSession(private val engine: BowEngine, val song: Song) {
                 }
             }
             is StrokeEvent.End -> {
-                val v = judge.onStrokeEnd(hitNote, e.peak / engine.profile.typicalPeak)
-                if (v != StrengthVerdict.OK) strengthNote = v to System.nanoTime()
+                judge.onStrokeEnd(hitNote, e.peak / engine.profile.typicalPeak)
                 hitNote = null
             }
         }

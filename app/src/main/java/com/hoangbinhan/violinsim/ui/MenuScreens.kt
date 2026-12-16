@@ -136,7 +136,7 @@ fun SettingsScreen(engine: BowEngine, go: (Screen) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenColumn {
             Title("Cài đặt")
-            SettingRow("Khán giả có thể bỏ về giữa bài", "Tắt thì họ vẫn la ó, ném dép, nhưng luôn nghe hết bài.", canLeave) {
+            SettingRow("Khán giả có thể bỏ về giữa bài", "Tắt thì bài luôn chạy đến hết, dù chơi trượt nhiều.", canLeave) {
                 canLeave = it; engine.prefs.audienceCanLeave = it
             }
             SettingRow("Tiếng tích gợi ý nhịp", "Mỗi nốt có một tiếng tích nhỏ: cao là kéo, trầm là đẩy.", cue) {
